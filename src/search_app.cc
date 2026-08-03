@@ -28,7 +28,7 @@ SearchApp &SearchApp::getInstance() {
     return ins;
 }
 
-SearchApp::SearchApp() : m_width(0), m_height(0) {}
+SearchApp::SearchApp() : m_width(0), m_height(0), m_x(0), m_y(0) {}
 
 SearchApp::~SearchApp() {
     m_systemTray.hide();
@@ -37,10 +37,12 @@ SearchApp::~SearchApp() {
 #endif // Q_OS_WIN
 }
 
-void SearchApp::Init(std::shared_ptr<spdlog::logger> logger, int w, int h) {
-    m_width  = w;
-    m_height = h;
-    m_logger = logger;
+void SearchApp::Init(std::shared_ptr<spdlog::logger> logger,
+                     std::shared_ptr<SearchService> service, int w, int h) {
+    m_width         = w;
+    m_height        = h;
+    m_logger        = logger;
+    m_searchService = service;
 
     this->setWindowFlags(Qt::Tool | Qt::FramelessWindowHint);
     this->setAttribute(Qt::WA_TranslucentBackground);
@@ -178,6 +180,8 @@ void SearchApp::updateListHeight() {
 void SearchApp::onSearchChanged(const QString &text) {
     if (text.isNull() || text.isEmpty())
         return;
+
+    // TODO: Fuzzy match
 
     this->updateListHeight();
 }

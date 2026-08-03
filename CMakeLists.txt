@@ -17,13 +17,19 @@ set_target_properties(sqlite3
     ARCHIVE_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/3rd/sqlite3
 )
 
+target_compile_definitions(sqlite3 PRIVATE
+    SQLITE_ENABLE_FTS5
+    SQLITE_ENABLE_JSON1
+    SQLITE_ENABLE_COLUMN_METADATA
+)
+
 qt_standard_project_setup()
 
 qt_add_executable(launcherX
     src/search_app.cc
     src/search_app.h
-    src/search_model.cc
-    src/search_model.h
+    src/search_service.cc
+    src/search_service.h
     src/search_repo.cc
     src/search_repo.h
     src/entry.cc

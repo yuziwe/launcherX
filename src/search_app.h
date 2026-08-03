@@ -1,4 +1,6 @@
+#pragma once
 #include "constant.h"
+#include "search_service.h"
 #include <QKeyEvent>
 #include <QLayout>
 #include <QLineEdit>
@@ -35,7 +37,7 @@ class SearchApp : public QWidget {
 
     static SearchApp &getInstance();
 
-    void Init(std::shared_ptr<spdlog::logger>, int w = WINDOW_MAX_WIDTH,
+    void Init(std::shared_ptr<spdlog::logger>, std::shared_ptr<SearchService>, int w = WINDOW_MAX_WIDTH,
               int h = WINDOW_MAX_HEIGHT);
 
     void RegistHotKey(KeyMod mod, KeyCode code, KeyAction action);
@@ -73,6 +75,7 @@ class SearchApp : public QWidget {
     QSystemTrayIcon                     m_systemTray;
 
     std::shared_ptr<spdlog::logger>     m_logger;
+    std::shared_ptr<SearchService>      m_searchService;
 
     std::unique_ptr<QStandardItemModel> m_searchModel;
 

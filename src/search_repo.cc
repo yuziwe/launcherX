@@ -2,9 +2,9 @@
 
 #define SQLITE_STATEMENT_LEN 128
 #define SQLITE_SCHEMA_MINVER 1
-#define SQLITE_SCHEMA_TABLE "schema_version"
-#define SQLITE_APP_TABLE "launcher_x"
-#define ARRAY_SIZE(x) (sizeof(x) / sizeof(x[0]))
+#define SQLITE_SCHEMA_TABLE  "schema_version"
+#define SQLITE_APP_TABLE     "launcher_x"
+#define ARRAY_SIZE(x)        (sizeof(x) / sizeof(x[0]))
 
 SearchSQLiteRepository::SearchSQLiteRepository(
     std::shared_ptr<spdlog::logger> logger)
@@ -66,8 +66,9 @@ int SearchSQLiteRepository::createTables() {
                            ");",
                            SQLITE_SCHEMA_TABLE);
 
-    (void)sqlite3_snprintf(SQLITE_STATEMENT_LEN, sql[1], "INSERT INTO %s VALUES (%d);",
-                           SQLITE_SCHEMA_TABLE, SQLITE_SCHEMA_MINVER);
+    (void)sqlite3_snprintf(SQLITE_STATEMENT_LEN, sql[1],
+                           "INSERT INTO %s VALUES (%d);", SQLITE_SCHEMA_TABLE,
+                           SQLITE_SCHEMA_MINVER);
 
     (void)sqlite3_snprintf(SQLITE_STATEMENT_LEN, sql[2],
                            "CREATE TABLE IF NOT EXISTS %s ("
@@ -81,7 +82,8 @@ int SearchSQLiteRepository::createTables() {
     m_logger->debug("createTables start");
 
     while (success < ARRAY_SIZE(sql)) {
-        rc = sqlite3_prepare_v2(m_db, (char *)sql[success], SQLITE_STATEMENT_LEN, &stmt, NULL);
+        rc = sqlite3_prepare_v2(m_db, (char *)sql[success],
+                                SQLITE_STATEMENT_LEN, &stmt, NULL);
         if (SQLITE_OK != rc) {
             m_logger->error("Compile SQL failed: {}", sqlite3_errmsg(m_db));
             break;

@@ -9,3 +9,7 @@ AlignConsecutiveDeclarations:
     Enabled: true
     AcrossEmptyLines: true
     AcrossComments: false
+AlignConsecutiveMacros:
+  Enabled: true
+  AcrossEmptyLines: true
+  AcrossComments: false

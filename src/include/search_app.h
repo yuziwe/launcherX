@@ -37,8 +37,8 @@ class SearchApp : public QWidget {
 
     static SearchApp &getInstance();
 
-    void Init(std::shared_ptr<spdlog::logger>, std::shared_ptr<SearchService>, int w = WINDOW_MAX_WIDTH,
-              int h = WINDOW_MAX_HEIGHT);
+    void Init(std::shared_ptr<spdlog::logger>, std::shared_ptr<SearchService>,
+              int w = WINDOW_MAX_WIDTH, int h = WINDOW_MAX_HEIGHT);
 
     void RegistHotKey(KeyMod mod, KeyCode code, KeyAction action);
 

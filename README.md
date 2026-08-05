@@ -12,11 +12,20 @@ An application launcher as simple as to use ONLY on Windows.
 ## Build
 
 ~~~bash
-mkdir build && cd build
+mkdir -p build && cd build
 cmake -G Ninja ..
 ninja
+~~~
+
+## Test
+
+~~~bash
+mkdir -p build && cd build
+cmake -G Ninja -DLAUNCHERX_BUILD_TESTS=ON ..
+ninja && ctest
 ~~~
 
 ## Thanks
 
 - [spdlog](https://github.com/gabime/spdlog)
+- [Catch2](https://github.com/catchorg/Catch2)

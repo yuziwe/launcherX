@@ -1,17 +1,18 @@
 #pragma once
 #include "sqlite3.h"
+#include <spdlog/spdlog.h>
 #include <string>
 #include <vector>
 
-#define MAX_NAME 128
-#define MAX_PATH 256
-#define MAX_ICON 256
+#define MAX_APP_NAME 128
+#define MAX_APP_PATH 256
+#define MAX_APP_ICON 256
 
 typedef struct _SearchData {
     int  id;
-    char name[MAX_NAME];
-    char path[MAX_PATH];
-    char icon[MAX_ICON];
+    char name[MAX_APP_NAME];
+    char path[MAX_APP_PATH];
+    char icon[MAX_APP_ICON];
 } SearchData;
 
 class SearchRepository {
@@ -46,7 +47,7 @@ class SearchRepository {
 
 class SearchSQLiteRepository : public SearchRepository {
   public:
-    SearchSQLiteRepository();
+    SearchSQLiteRepository(std::shared_ptr<spdlog::logger>);
     ~SearchSQLiteRepository();
 
   public:
@@ -71,5 +72,11 @@ class SearchSQLiteRepository : public SearchRepository {
     int BatchInsert(const std::vector<SearchData> records) override;
 
   private:
-    sqlite3 *m_db;
+    int getSchemaVersion();
+
+    int createTables();
+
+  private:
+    sqlite3                        *m_db;
+    std::shared_ptr<spdlog::logger> m_logger;
 };

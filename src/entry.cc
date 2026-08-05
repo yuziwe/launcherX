@@ -15,9 +15,9 @@ int main(int argc, char *argv[]) {
     logger->set_pattern("[%H:%M:%S %z] [%n] [%^---%L---%$] [thread %t] %v");
     spdlog::flush_every(std::chrono::seconds(1));
 
-    auto repo = std::make_shared<SearchSQLiteRepository>();
+    auto repo = std::make_shared<SearchSQLiteRepository>(logger);
     rc        = repo->Init(DB_PATH);
-    if (rc) {
+    if (rc != 0) {
         logger->error("Init repository failed");
         spdlog::shutdown();
         return rc;

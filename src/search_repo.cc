@@ -1,26 +1,29 @@
 #include "search_repo.h"
+#include <stdint.h>
 
-#define SQLITE_STATEMENT_LEN 128
-#define SQLITE_SCHEMA_MINVER 1
-#define SQLITE_SCHEMA_TABLE  "schema_version"
-#define SQLITE_APP_TABLE     "launcher_x"
-#define ARRAY_SIZE(x)        (sizeof(x) / sizeof(x[0]))
+#define SQLITE_STATEMENT_LEN   1024
+#define SQLITE_SCHEMA_MINVER   1
+#define SQLITE_SCHEMA_TABLE    "schema_version"
+#define SQLITE_APP_TABLE       "launcher_x"
+#define SQLITE_EXPECT_MAX_NUMS 256
+#define ARRAY_SIZE(x)          (sizeof(x) / sizeof(x[0]))
 
 SearchSQLiteRepository::SearchSQLiteRepository(
     std::shared_ptr<spdlog::logger> logger)
     : m_db(nullptr), m_logger(logger) {}
 
-SearchSQLiteRepository::~SearchSQLiteRepository() {
-    if (m_db) {
-        sqlite3_close(m_db);
-    }
-}
+SearchSQLiteRepository::~SearchSQLiteRepository() { DeInit(); }
 
 int SearchSQLiteRepository::getSchemaVersion() {
     int           rc                        = 0;
     int           version                   = 0;
     sqlite3_stmt *stmt                      = NULL;
     char          sql[SQLITE_STATEMENT_LEN] = {0};
+
+    if (!m_db) {
+        m_logger->error("Invalid database handle");
+        return -1;
+    }
 
     (void)sqlite3_snprintf(sizeof(sql), sql, "SELECT version FROM %s;",
                            SQLITE_SCHEMA_TABLE);
@@ -54,11 +57,86 @@ int SearchSQLiteRepository::getSchemaVersion() {
     return version;
 }
 
+int SearchSQLiteRepository::beginTransaction() {
+    int   rc                        = 0;
+    char *errMsg                    = NULL;
+    char  sql[SQLITE_STATEMENT_LEN] = {0};
+
+    if (!m_db) {
+        m_logger->error("Invalid database handle");
+        return -1;
+    }
+
+    (void)sqlite3_snprintf(sizeof(sql), sql, "BEGIN TRANSACTION;");
+
+    rc = sqlite3_exec(m_db, sql, NULL, NULL, &errMsg);
+    if (SQLITE_OK != rc) {
+        m_logger->error("Failed to start transaction: {}", errMsg);
+        m_logger->flush();
+        sqlite3_free(errMsg);
+        return rc;
+    }
+
+    return 0;
+}
+
+int SearchSQLiteRepository::commit() {
+    int   rc                        = 0;
+    char *errMsg                    = NULL;
+    char  sql[SQLITE_STATEMENT_LEN] = {0};
+
+    if (!m_db) {
+        m_logger->error("Invalid database handle");
+        return -1;
+    }
+
+    (void)sqlite3_snprintf(sizeof(sql), sql, "COMMIT;");
+
+    rc = sqlite3_exec(m_db, sql, NULL, NULL, &errMsg);
+    if (SQLITE_OK != rc) {
+        m_logger->error("Failed to commit transaction: {}", errMsg);
+        m_logger->flush();
+        sqlite3_free(errMsg);
+        return rc;
+    }
+
+    return 0;
+}
+
+int SearchSQLiteRepository::rollback() {
+    int   rc                        = 0;
+    char *errMsg                    = NULL;
+    char  sql[SQLITE_STATEMENT_LEN] = {0};
+
+    if (!m_db) {
+        m_logger->error("Invalid database handle");
+        return -1;
+    }
+
+    (void)sqlite3_snprintf(sizeof(sql), sql, "ROLLBACK;");
+
+    rc = sqlite3_exec(m_db, sql, NULL, NULL, &errMsg);
+    if (SQLITE_OK != rc) {
+        m_logger->error("Failed to rollback transaction: {}", errMsg);
+        m_logger->flush();
+        sqlite3_free(errMsg);
+        return rc;
+    }
+
+    return 0;
+}
+
 int SearchSQLiteRepository::createTables() {
     int           rc                           = 0;
+    char         *errMsg                       = NULL;
     sqlite3_stmt *stmt                         = NULL;
     char          sql[3][SQLITE_STATEMENT_LEN] = {0};
     int           success                      = 0;
+
+    if (!m_db) {
+        m_logger->error("Invalid database handle");
+        return -1;
+    }
 
     (void)sqlite3_snprintf(SQLITE_STATEMENT_LEN, sql[0],
                            "CREATE TABLE IF NOT EXISTS %s ("
@@ -71,48 +149,34 @@ int SearchSQLiteRepository::createTables() {
                            SQLITE_SCHEMA_MINVER);
 
     (void)sqlite3_snprintf(SQLITE_STATEMENT_LEN, sql[2],
-                           "CREATE TABLE IF NOT EXISTS %s ("
-                           "id INTEGER NOT NULL PRIMARY KEY,"
-                           "app_name TEXT,"
-                           "app_path TEXT,"
-                           "app_icon TEXT UNIQUE"
-                           ");",
+                           "CREATE VIRTUAL TABLE IF NOT EXISTS %s USING fts5"
+                           "(app_name, app_path, app_icon, valid);",
                            SQLITE_APP_TABLE);
 
     m_logger->debug("createTables start");
 
+    if (0 != beginTransaction()) {
+        return -1;
+    }
+
     while (success < ARRAY_SIZE(sql)) {
-        rc = sqlite3_prepare_v2(m_db, (char *)sql[success],
-                                SQLITE_STATEMENT_LEN, &stmt, NULL);
+        rc = sqlite3_exec(m_db, sql[success], NULL, NULL, &errMsg);
         if (SQLITE_OK != rc) {
-            m_logger->error("Compile SQL failed: {}", sqlite3_errmsg(m_db));
-            break;
-        }
-
-        rc = sqlite3_step(stmt);
-        if (SQLITE_DONE != rc) {
-            m_logger->error("Evalute SQL failed: {}", sqlite3_errmsg(m_db));
-            break;
-        }
-
-        rc = sqlite3_reset(stmt);
-        if (SQLITE_OK != rc) {
-            m_logger->error("Reset failed: {}", sqlite3_errmsg(m_db));
+            m_logger->error("Execute SQL failed: {}, succeed: {}", errMsg,
+                            success);
+            m_logger->flush();
+            sqlite3_free(errMsg);
             break;
         }
 
         success++;
     }
 
-    if (NULL != stmt) {
-        rc = sqlite3_finalize(stmt);
-        if (SQLITE_OK != rc) {
-            m_logger->error("Finalize failed: {}", sqlite3_errmsg(m_db));
-            return rc;
-        }
+    if (success != ARRAY_SIZE(sql)) {
+        return rollback();
     }
 
-    return success == ARRAY_SIZE(sql) ? 0 : -1;
+    return commit();
 }
 
 int SearchSQLiteRepository::Init(const char *path) {
@@ -121,7 +185,11 @@ int SearchSQLiteRepository::Init(const char *path) {
 
     m_path      = path;
 
-    rc          = sqlite3_open(m_path.c_str(), &m_db);
+    if (NULL != m_db) {
+        this->DeInit();
+    }
+
+    rc = sqlite3_open(m_path.c_str(), &m_db);
     if (SQLITE_OK != rc) {
         m_logger->error("Open sqlite file failed: {}", sqlite3_errmsg(m_db));
         return rc;
@@ -139,44 +207,290 @@ int SearchSQLiteRepository::Init(const char *path) {
     return rc;
 }
 
-int SearchSQLiteRepository::InsertOne(const SearchData &record) {
-    // TODO
-    return 0;
+void SearchSQLiteRepository::DeInit() {
+    if (m_db) {
+        if (SQLITE_OK != sqlite3_close(m_db)) {
+            m_logger->error("Failed to close database: {}",
+                            sqlite3_errmsg(m_db));
+        }
+        m_db = nullptr;
+    }
 }
 
-int SearchSQLiteRepository::DeleteById(int id) {
-    // TODO
-    return 0;
+int SearchSQLiteRepository::InsertOne(const SearchData &record) {
+    int           rc                        = 0;
+    sqlite3_stmt *stmt                      = NULL;
+    char          sql[SQLITE_STATEMENT_LEN] = {0};
+
+    if (!m_db) {
+        m_logger->error("Invalid database handle");
+        return -1;
+    }
+
+    (void)sqlite3_snprintf(sizeof(sql), sql,
+                           "INSERT INTO %s"
+                           "(app_name, app_path, app_icon, valid)"
+                           "VALUES ('%s', '%s', '%s', 1);",
+                           SQLITE_APP_TABLE, record.name, record.path,
+                           record.icon);
+
+    do {
+        rc = sqlite3_prepare_v2(m_db, sql, sizeof(sql), &stmt, NULL);
+        if (SQLITE_OK != rc) {
+            m_logger->error("Compile SQL failed: {}", sqlite3_errmsg(m_db));
+            break;
+        }
+
+        rc = sqlite3_step(stmt);
+        if (SQLITE_DONE != rc) {
+            m_logger->error("Evalute SQL failed: {}", sqlite3_errmsg(m_db));
+            break;
+        }
+    } while (0);
+
+    if (NULL != stmt) {
+        rc = sqlite3_finalize(stmt);
+        if (SQLITE_OK != rc) {
+            m_logger->error("Finalize failed: {}", sqlite3_errmsg(m_db));
+            return rc;
+        }
+    }
+
+    return rc;
+}
+
+int SearchSQLiteRepository::BatchInsert(
+    const std::vector<SearchData> &records) {
+    int   rc                        = 0;
+    char *errMsg                    = NULL;
+    char  sql[SQLITE_STATEMENT_LEN] = {0};
+    int   success                   = 0;
+
+    if (!m_db) {
+        m_logger->error("Invalid database handle");
+        return -1;
+    }
+
+    if (0 != beginTransaction()) {
+        return -1;
+    }
+
+    for (auto &record : records) {
+        memset(sql, 0, sizeof(sql));
+
+        (void)sqlite3_snprintf(sizeof(sql), sql,
+                               "INSERT INTO %s(app_name, app_path, app_icon, "
+                               "valid) VALUES ('%s', '%s', '%s', %d)",
+                               SQLITE_APP_TABLE, record.name, record.path,
+                               record.icon, 1);
+
+        rc = sqlite3_exec(m_db, sql, NULL, NULL, &errMsg);
+        if (SQLITE_OK != rc) {
+            m_logger->error("Execute SQL failed: {}", errMsg);
+            m_logger->flush();
+            sqlite3_free(errMsg);
+            break;
+        }
+
+        success++;
+    }
+
+    if (success != records.size()) {
+        return rollback();
+    }
+
+    return commit();
 }
 
 int SearchSQLiteRepository::DeleteByName(const std::string &name) {
-    // TODO
-    return 0;
-}
+    int           rc                        = 0;
+    sqlite3_stmt *stmt                      = NULL;
+    char          sql[SQLITE_STATEMENT_LEN] = {0};
 
-int SearchSQLiteRepository::UpdateById(int id, const SearchData &record) {
-    // TODO
+    if (!m_db) {
+        m_logger->error("Invalid database handle");
+        return -1;
+    }
+
+    (void)sqlite3_snprintf(sizeof(sql), sql,
+                           "UPDATE %s SET valid = 0 WHERE app_name = '%s';",
+                           SQLITE_APP_TABLE, name.c_str());
+
+    do {
+        rc = sqlite3_prepare_v2(m_db, sql, sizeof(sql), &stmt, NULL);
+        if (SQLITE_OK != rc) {
+            m_logger->error("Compile SQL failed: {}", sqlite3_errmsg(m_db));
+            break;
+        }
+
+        rc = sqlite3_step(stmt);
+        if (SQLITE_DONE != rc) {
+            m_logger->error("Evalute SQL failed: {}", sqlite3_errmsg(m_db));
+            break;
+        }
+    } while (0);
+
+    if (NULL != stmt) {
+        rc = sqlite3_finalize(stmt);
+        if (SQLITE_OK != rc) {
+            m_logger->error("Finalize failed: {}", sqlite3_errmsg(m_db));
+            return rc;
+        }
+    }
+
     return 0;
 }
 
 int SearchSQLiteRepository::UpdateByName(const std::string &name,
                                          const SearchData  &record) {
-    // TODO
+    int           rc                        = 0;
+    sqlite3_stmt *stmt                      = NULL;
+    char          sql[SQLITE_STATEMENT_LEN] = {0};
+
+    if (!m_db) {
+        m_logger->error("Invalid database handle");
+        return -1;
+    }
+
+    (void)sqlite3_snprintf(sizeof(sql), sql,
+                           "UPDATE %s SET "
+                           "app_name = '%s',"
+                           "app_path = '%s',"
+                           "app_icon = '%s' WHERE app_name = '%s';",
+                           SQLITE_APP_TABLE, record.name, record.path,
+                           record.icon, name.c_str());
+
+    do {
+        rc = sqlite3_prepare_v2(m_db, sql, sizeof(sql), &stmt, NULL);
+        if (SQLITE_OK != rc) {
+            m_logger->error("Compile SQL failed: {}", sqlite3_errmsg(m_db));
+            break;
+        }
+
+        rc = sqlite3_step(stmt);
+        if (SQLITE_DONE != rc) {
+            m_logger->error("Evalute SQL failed: {}", sqlite3_errmsg(m_db));
+            break;
+        }
+    } while (0);
+
+    if (NULL != stmt) {
+        rc = sqlite3_finalize(stmt);
+        if (SQLITE_OK != rc) {
+            m_logger->error("Finalize failed: {}", sqlite3_errmsg(m_db));
+            return rc;
+        }
+    }
+
     return 0;
 }
 
-int SearchSQLiteRepository::GetOne(const std::string &name) {
-    // TODO
+int SearchSQLiteRepository::GetOne(const std::string &name,
+                                   SearchData        &record) {
+    int            rc                        = 0;
+    sqlite3_stmt  *stmt                      = NULL;
+    char           sql[SQLITE_STATEMENT_LEN] = {0};
+    const uint8_t *appName                   = NULL;
+    const uint8_t *appPath                   = NULL;
+    const uint8_t *appIcon                   = NULL;
+
+    if (!m_db) {
+        m_logger->error("Invalid database handle");
+        return -1;
+    }
+
+    (void)sqlite3_snprintf(sizeof(sql), sql,
+                           "SELECT app_name, app_path, app_icon FROM %s "
+                           "WHERE valid = 1 AND app_name MATCH '%s'",
+                           SQLITE_APP_TABLE, name.c_str());
+
+    do {
+        rc = sqlite3_prepare_v2(m_db, sql, sizeof(sql), &stmt, NULL);
+        if (SQLITE_OK != rc) {
+            m_logger->error("Compile SQL failed: {}", sqlite3_errmsg(m_db));
+            break;
+        }
+
+        rc = sqlite3_step(stmt);
+        if (SQLITE_ROW != rc) {
+            m_logger->error("Evalute SQL failed: {}", sqlite3_errmsg(m_db));
+            break;
+        }
+
+        appName = sqlite3_column_text(stmt, 0);
+        appPath = sqlite3_column_text(stmt, 1);
+        appIcon = sqlite3_column_text(stmt, 2);
+    } while (0);
+
+    (void)sqlite3_snprintf(sizeof(record.name), record.name, "%s", appName);
+    (void)sqlite3_snprintf(sizeof(record.path), record.path, "%s", appPath);
+    (void)sqlite3_snprintf(sizeof(record.icon), record.icon, "%s", appIcon);
+
+    if (NULL != stmt) {
+        rc = sqlite3_finalize(stmt);
+        if (SQLITE_OK != rc) {
+            m_logger->error("Finalize failed: {}", sqlite3_errmsg(m_db));
+            return rc;
+        }
+    }
+
     return 0;
 }
 
-int SearchSQLiteRepository::FuzzyMatch(const std::string       &keyword,
-                                       std::vector<SearchData> &outputs) {
-    // TODO
-    return 0;
-}
+int SearchSQLiteRepository::PrefixMatch(const std::string       &keyword,
+                                        std::vector<SearchData> &outputs) {
+    int                     rc                        = 0;
+    sqlite3_stmt           *stmt                      = NULL;
+    char                    sql[SQLITE_STATEMENT_LEN] = {0};
+    const uint8_t          *appName                   = NULL;
+    const uint8_t          *appPath                   = NULL;
+    const uint8_t          *appIcon                   = NULL;
+    std::vector<SearchData> results;
+    results.reserve(SQLITE_EXPECT_MAX_NUMS);
 
-int SearchSQLiteRepository::BatchInsert(const std::vector<SearchData> records) {
-    // TODO
-    return 0;
+    if (!m_db) {
+        m_logger->error("Invalid database handle");
+        return -1;
+    }
+
+    (void)sqlite3_snprintf(sizeof(sql), sql,
+                           "SELECT app_name, app_path, app_icon FROM %s "
+                           "WHERE valid = 1 AND app_name MATCH '%s*'",
+                           SQLITE_APP_TABLE, keyword.c_str());
+    do {
+        rc = sqlite3_prepare_v2(m_db, sql, sizeof(sql), &stmt, NULL);
+        if (SQLITE_OK != rc) {
+            m_logger->error("Compile SQL failed: {}", sqlite3_errmsg(m_db));
+            break;
+        }
+
+        while (SQLITE_ROW == sqlite3_step(stmt)) {
+            appName = sqlite3_column_text(stmt, 0);
+            appPath = sqlite3_column_text(stmt, 1);
+            appIcon = sqlite3_column_text(stmt, 2);
+
+            SearchData data;
+            memset(&data, 0, sizeof(data));
+
+            (void)sqlite3_snprintf(sizeof(data.name), data.name, "%s", appName);
+            (void)sqlite3_snprintf(sizeof(data.path), data.path, "%s", appPath);
+            (void)sqlite3_snprintf(sizeof(data.icon), data.icon, "%s", appIcon);
+
+            results.push_back(data);
+        }
+    } while (0);
+
+    if (NULL != stmt) {
+        rc = sqlite3_finalize(stmt);
+        if (SQLITE_OK != rc) {
+            m_logger->error("Finalize failed: {}", sqlite3_errmsg(m_db));
+            return rc;
+        }
+    }
+
+    if (SQLITE_OK == rc) {
+        outputs.swap(results);
+    }
+
+    return rc;
 }

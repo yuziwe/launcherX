@@ -8,6 +8,6 @@ int SearchService::Init() {
     return 0;
 }
 
-std::vector<SearcResult> SearchService::FuzzyMatch(const QString &keyword) {
+std::vector<SearcResult> SearchService::PrefixMatch(const QString &keyword) {
     return {};
 }

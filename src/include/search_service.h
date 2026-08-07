@@ -17,7 +17,7 @@ class SearchService {
   public:
     int                      Init();
 
-    std::vector<SearcResult> FuzzyMatch(const QString &keyword);
+    std::vector<SearcResult> PrefixMatch(const QString &keyword);
 
   private:
     std::shared_ptr<SearchRepository> m_searchRepo;

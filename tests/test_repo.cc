@@ -9,6 +9,8 @@
 
 using Catch::Matchers::Equals;
 
+#define SQLITE_USN_DEFAULT 1
+
 const auto TEST_DB_PATH = "repo_test.db";
 auto       logger       = spdlog::stdout_logger_st("repo-test-main");
 auto       repo         = std::make_unique<SearchSQLiteRepository>(logger);
@@ -16,6 +18,8 @@ auto       repo         = std::make_unique<SearchSQLiteRepository>(logger);
 TEST_CASE("Repository lifecycle test") {
     REQUIRE(repo->Init(TEST_DB_PATH) == 0);
     REQUIRE(repo->Init(TEST_DB_PATH) == 0);
+
+    SECTION("GetLastUSN") { REQUIRE(repo->GetLastUSN() == SQLITE_USN_DEFAULT); }
 
     SECTION("InsertOne") {
         SearchData record;

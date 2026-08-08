@@ -2,8 +2,9 @@
 #include <stdint.h>
 
 #define SQLITE_STATEMENT_LEN   1024
-#define SQLITE_SCHEMA_MINVER   1
-#define SQLITE_SCHEMA_TABLE    "schema_version"
+#define SQLITE_META_MINVER     1
+#define SQLITE_META_TABLE      "meta"
+#define SQLITE_USN_DEFAULT     1
 #define SQLITE_APP_TABLE       "launcher_x"
 #define SQLITE_EXPECT_MAX_NUMS 256
 #define ARRAY_SIZE(x)          (sizeof(x) / sizeof(x[0]))
@@ -25,8 +26,8 @@ int SearchSQLiteRepository::getSchemaVersion() {
         return -1;
     }
 
-    (void)sqlite3_snprintf(sizeof(sql), sql, "SELECT version FROM %s;",
-                           SQLITE_SCHEMA_TABLE);
+    (void)sqlite3_snprintf(sizeof(sql), sql, "SELECT schema_version FROM %s;",
+                           SQLITE_META_TABLE);
 
     m_logger->debug("getSchemaVersion start");
 
@@ -140,14 +141,17 @@ int SearchSQLiteRepository::createTables() {
 
     (void)sqlite3_snprintf(SQLITE_STATEMENT_LEN, sql[0],
                            "CREATE TABLE IF NOT EXISTS %s ("
-                           "version INTEGER NOT NULL"
+                           "schema_version INTEGER NOT NULL,"
+                           "last_usn_number INTEGER NOT NULL"
                            ");",
-                           SQLITE_SCHEMA_TABLE);
+                           SQLITE_META_TABLE);
 
     (void)sqlite3_snprintf(SQLITE_STATEMENT_LEN, sql[1],
-                           "INSERT INTO %s VALUES (%d);", SQLITE_SCHEMA_TABLE,
-                           SQLITE_SCHEMA_MINVER);
+                           "INSERT INTO %s VALUES (%d, %lld);",
+                           SQLITE_META_TABLE, SQLITE_META_MINVER,
+                           static_cast<int64_t>(SQLITE_USN_DEFAULT));
 
+    // TODO: Use external content table schema
     (void)sqlite3_snprintf(SQLITE_STATEMENT_LEN, sql[2],
                            "CREATE VIRTUAL TABLE IF NOT EXISTS %s USING fts5"
                            "(app_name, app_path, app_icon, valid);",
@@ -196,7 +200,7 @@ int SearchSQLiteRepository::Init(const char *path) {
     }
 
     version = getSchemaVersion();
-    if (version < SQLITE_SCHEMA_MINVER) {
+    if (version < SQLITE_META_MINVER) {
         rc = createTables();
         if (rc < 0) {
             m_logger->error("Create table failed: {}", rc);
@@ -493,4 +497,47 @@ int SearchSQLiteRepository::PrefixMatch(const std::string       &keyword,
     }
 
     return rc;
+}
+
+int64_t SearchSQLiteRepository::GetLastUSN() {
+    int           rc                        = 0;
+    int64_t       lastUSN                   = 0;
+    sqlite3_stmt *stmt                      = NULL;
+    char          sql[SQLITE_STATEMENT_LEN] = {0};
+
+    if (!m_db) {
+        m_logger->error("Invalid database handle");
+        return -1;
+    }
+
+    (void)sqlite3_snprintf(sizeof(sql), sql, "SELECT last_usn_number FROM %s;",
+                           SQLITE_META_TABLE);
+
+    m_logger->debug("GetLastUSN start");
+
+    do {
+        rc = sqlite3_prepare_v2(m_db, (char *)sql, sizeof(sql), &stmt, NULL);
+        if (SQLITE_OK != rc) {
+            m_logger->error("Compile SQL failed: {}", sqlite3_errmsg(m_db));
+            break;
+        }
+
+        rc = sqlite3_step(stmt);
+        if (SQLITE_ROW != rc) {
+            m_logger->error("Evalute SQL failed: {}", sqlite3_errmsg(m_db));
+            break;
+        }
+
+        lastUSN = sqlite3_column_int64(stmt, 0);
+    } while (0);
+
+    if (NULL != stmt) {
+        rc = sqlite3_finalize(stmt);
+        if (SQLITE_OK != rc) {
+            m_logger->error("Finalize failed: {}", sqlite3_errmsg(m_db));
+            return rc;
+        }
+    }
+
+    return lastUSN;
 }

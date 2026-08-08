@@ -48,23 +48,25 @@ class SearchSQLiteRepository : public SearchRepository {
     ~SearchSQLiteRepository();
 
   public:
-    int  Init(const char *path) override;
+    int     Init(const char *path) override;
 
-    void DeInit() override;
+    void    DeInit() override;
 
-    int  InsertOne(const SearchData &record) override;
+    int     InsertOne(const SearchData &record) override;
 
-    int  BatchInsert(const std::vector<SearchData> &records) override;
+    int     BatchInsert(const std::vector<SearchData> &records) override;
 
-    int  DeleteByName(const std::string &name) override;
+    int     DeleteByName(const std::string &name) override;
 
-    int  UpdateByName(const std::string &name,
-                      const SearchData  &record) override;
+    int     UpdateByName(const std::string &name,
+                         const SearchData  &record) override;
 
-    int  GetOne(const std::string &name, SearchData &record) override;
+    int     GetOne(const std::string &name, SearchData &record) override;
 
-    int  PrefixMatch(const std::string       &keyword,
-                     std::vector<SearchData> &outputs) override;
+    int     PrefixMatch(const std::string       &keyword,
+                        std::vector<SearchData> &outputs) override;
+
+    int64_t GetLastUSN();
 
   private:
     int getSchemaVersion();

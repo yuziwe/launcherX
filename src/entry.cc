@@ -23,7 +23,7 @@ int main(int argc, char *argv[]) {
         return rc;
     }
 
-    auto service = std::make_shared<SearchService>(repo);
+    auto service = std::make_shared<SearchService>(logger, repo);
 
     SearchApp::getInstance().Init(logger, service);
     SearchApp::getInstance().RegistHotKey(SearchApp::KeyMod::MD_ALT,

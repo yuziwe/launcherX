@@ -11,13 +11,13 @@ using Catch::Matchers::Equals;
 
 #define SQLITE_USN_DEFAULT 1
 
-const auto TEST_DB_PATH = "repo_test.db";
+const auto TEST_DB_FILE_PATH = "repo_test.db";
 auto       logger       = spdlog::stdout_logger_st("repo-test-main");
 auto       repo         = std::make_unique<SearchSQLiteRepository>(logger);
 
 TEST_CASE("Repository lifecycle test") {
-    REQUIRE(repo->Init(TEST_DB_PATH) == 0);
-    REQUIRE(repo->Init(TEST_DB_PATH) == 0);
+    REQUIRE(repo->Init(TEST_DB_FILE_PATH) == 0);
+    REQUIRE(repo->Init(TEST_DB_FILE_PATH) == 0);
 
     SECTION("GetLastUSN") { REQUIRE(repo->GetLastUSN() == SQLITE_USN_DEFAULT); }
 
@@ -98,7 +98,7 @@ class repoTestRunListener : public Catch::EventListenerBase {
     void testRunEnded(Catch::TestRunStats const &) override {
         char errMsg[1024] = {0};
         // Clear database created
-        if (0 != std::remove(TEST_DB_PATH)) {
+        if (0 != std::remove(TEST_DB_FILE_PATH)) {
             strerror_s(errMsg, errno);
             logger->error("Unable to remove database: {}", errMsg);
         }

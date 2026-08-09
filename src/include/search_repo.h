@@ -20,23 +20,25 @@ class SearchRepository {
     virtual ~SearchRepository() = default;
 
   public:
-    virtual int  Init(const char *path)                              = 0;
+    virtual int  Init(const char *path)                                    = 0;
 
-    virtual void DeInit()                                            = 0;
+    virtual void DeInit()                                                  = 0;
 
-    virtual int  InsertOne(const SearchData &record)                 = 0;
+    virtual int  InsertOne(const SearchData &record)                       = 0;
 
-    virtual int  BatchInsert(const std::vector<SearchData> &records) = 0;
+    virtual int  BatchInsert(const std::vector<SearchData> &records)       = 0;
 
-    virtual int  DeleteByName(const std::string &name)               = 0;
+    virtual int  DeleteByName(const std::string &name)                     = 0;
+
+    virtual int  BatchDeleteByName(const std::vector<std::wstring> &names) = 0;
 
     virtual int  UpdateByName(const std::string &name,
-                              const SearchData  &record)             = 0;
+                              const SearchData  &record)                   = 0;
 
-    virtual int  GetOne(const std::string &name, SearchData &record) = 0;
+    virtual int  GetOne(const std::string &name, SearchData &record)       = 0;
 
     virtual int  PrefixMatch(const std::string       &keyword,
-                             std::vector<SearchData> &outputs)       = 0;
+                             std::vector<SearchData> &outputs)             = 0;
 
   protected:
     std::string m_path;
@@ -57,6 +59,8 @@ class SearchSQLiteRepository : public SearchRepository {
     int     BatchInsert(const std::vector<SearchData> &records) override;
 
     int     DeleteByName(const std::string &name) override;
+
+    int     BatchDeleteByName(const std::vector<std::wstring> &names) override;
 
     int     UpdateByName(const std::string &name,
                          const SearchData  &record) override;

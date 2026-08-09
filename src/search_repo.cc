@@ -338,6 +338,12 @@ int SearchSQLiteRepository::DeleteByName(const std::string &name) {
     return 0;
 }
 
+int SearchSQLiteRepository::BatchDeleteByName(
+    const std::vector<std::wstring> &names) {
+    // TODO:
+    return 0;
+}
+
 int SearchSQLiteRepository::UpdateByName(const std::string &name,
                                          const SearchData  &record) {
     int           rc                        = 0;

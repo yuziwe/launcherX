@@ -68,6 +68,8 @@ class SearchSQLiteRepository : public SearchRepository {
 
     int64_t GetLastUSN();
 
+    int     UpdateLastUSN(int64_t nxtUSN);
+
   private:
     int getSchemaVersion();
 

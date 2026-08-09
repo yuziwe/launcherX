@@ -1,13 +1,6 @@
 #include "search_repo.h"
+#include "constant.h"
 #include <stdint.h>
-
-#define SQLITE_STATEMENT_LEN   1024
-#define SQLITE_META_MINVER     1
-#define SQLITE_META_TABLE      "meta"
-#define SQLITE_USN_DEFAULT     1
-#define SQLITE_APP_TABLE       "launcher_x"
-#define SQLITE_EXPECT_MAX_NUMS 256
-#define ARRAY_SIZE(x)          (sizeof(x) / sizeof(x[0]))
 
 SearchSQLiteRepository::SearchSQLiteRepository(
     std::shared_ptr<spdlog::logger> logger)
@@ -540,4 +533,32 @@ int64_t SearchSQLiteRepository::GetLastUSN() {
     }
 
     return lastUSN;
+}
+
+int SearchSQLiteRepository::UpdateLastUSN(int64_t nxtUSN) {
+    int           rc                        = 0;
+    int64_t       lastUSN                   = 0;
+    char         *errMsg                    = nullptr;
+    sqlite3_stmt *stmt                      = NULL;
+    char          sql[SQLITE_STATEMENT_LEN] = {0};
+
+    if (!m_db) {
+        m_logger->error("Invalid database handle");
+        return -1;
+    }
+
+    (void)sqlite3_snprintf(
+        sizeof(sql), sql,
+        "UPDATE %s SET last_usn_number = %lld WHERE schema_version = %d;",
+        SQLITE_META_TABLE, nxtUSN, SQLITE_META_MINVER);
+
+    rc = sqlite3_exec(m_db, sql, nullptr, nullptr, &errMsg);
+    if (SQLITE_OK != rc) {
+        m_logger->error("Execute SQL failed: {}", errMsg);
+        m_logger->flush();
+        sqlite3_free(errMsg);
+        return rc;
+    }
+
+    return 0;
 }

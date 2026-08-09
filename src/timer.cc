@@ -20,7 +20,7 @@ LauncherXTimer::~LauncherXTimer() {
     }
 }
 
-void LauncherXTimer::AddTask(TimerCallback cb, void *arg, int64_t period) {
+void LauncherXTimer::AddTask(TimerCallback &cb, void *arg, int64_t period) {
     if (!cb || period <= 0)
         return;
 

@@ -1,13 +1,13 @@
 #include <chrono>
 #include <condition_variable>
+#include <functional>
 #include <mutex>
 #include <queue>
 #include <thread>
 
-
 class LauncherXTimer {
   public:
-    typedef int (*TimerCallback)(void *arg);
+    using TimerCallback = std::function<int(void *)>;
 
     LauncherXTimer();
 
@@ -16,7 +16,7 @@ class LauncherXTimer {
     ~LauncherXTimer();
 
   public:
-    void AddTask(TimerCallback cb, void *arg, int64_t period);
+    void AddTask(TimerCallback &cb, void *arg, int64_t period);
 
     void Start();
 

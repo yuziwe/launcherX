@@ -1,5 +1,6 @@
 #pragma once
 #include "search_repo.h"
+#include "timer.h"
 #include <QIcon>
 #include <QString>
 #include <vector>
@@ -7,12 +8,14 @@
 typedef struct _SearcResult {
     QIcon   icon;
     QString content;
+    QString path;
 } SearcResult;
 
 class SearchService {
   public:
-    SearchService(std::shared_ptr<SearchRepository> repo);
-    virtual ~SearchService() = default;
+    SearchService(std::shared_ptr<spdlog::logger>,
+                  std::shared_ptr<SearchSQLiteRepository> repo);
+    virtual ~SearchService();
 
   public:
     int                      Init();
@@ -20,5 +23,23 @@ class SearchService {
     std::vector<SearcResult> PrefixMatch(const QString &keyword);
 
   private:
-    std::shared_ptr<SearchRepository> m_searchRepo;
+    // Invoked when the app first startup
+    int boot(std::string_view);
+
+    // Sync applications range from last next USN to current next USN
+    int syncUSN(void *arg);
+
+    // Update latest USN to database
+    int updateUSN();
+
+    // Get next USN of current USN journal
+    int64_t getNextUSN();
+
+    bool    cacheFileIcon(const QString &filePath, const QString &cachePath,
+                          int iconSize = 64);
+
+  private:
+    std::shared_ptr<spdlog::logger>         m_logger;
+    std::shared_ptr<SearchSQLiteRepository> m_searchRepo;
+    LauncherXTimer                          m_timer;
 };

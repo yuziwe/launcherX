@@ -26,4 +26,6 @@ const auto SQLITE_USN_DEFAULT            = 1;
 #define SQLITE_EXPECT_MAX_NUMS 256
 #define ARRAY_SIZE(x)          (sizeof(x) / sizeof(x[0]))
 
-const auto SYNC_USN_PERIOD = 5 * 1000;
+const auto SYNC_USN_PERIOD    = 5 * 1000;
+const auto USN_RECORD_SIZE    = 400;
+const auto USN_RECORD_MAX_NUM = 50;

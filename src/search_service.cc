@@ -7,6 +7,7 @@
 #include <QIcon>
 #include <QStringList>
 #include <filesystem>
+#include <unordered_map>
 #include <vector>
 
 #ifdef _WIN32
@@ -16,7 +17,7 @@
 
 SearchService::SearchService(std::shared_ptr<spdlog::logger>         logger,
                              std::shared_ptr<SearchSQLiteRepository> repo)
-    : m_logger(logger), m_searchRepo(repo) {}
+    : m_logger(logger), m_searchRepo(repo), m_nxtUSN(0) {}
 
 SearchService::~SearchService() { m_searchRepo->DeInit(); }
 
@@ -184,8 +185,12 @@ int64_t SearchService::getNextUSN() {
 
 int SearchService::syncUSN(void *arg) {
 #ifdef _WIN32
-    // TODO: Synchronize applications
-    m_logger->debug("TODO: Synchronize applications");
+    UNUSED(arg);
+
+    auto nxtUSN = getNextUSN();
+    if (nxtUSN > m_nxtUSN) {
+        // TODO: Synchronize applications
+    }
     return 0;
 #else
     return -1;
@@ -205,6 +210,8 @@ int SearchService::updateUSN() {
         m_logger->error("Failed to update USN");
         return -1;
     }
+
+    m_nxtUSN = nxtUSN;
 
     return 0;
 #else
@@ -235,4 +242,112 @@ bool SearchService::cacheFileIcon(const QString &filePath,
     }
 
     return pixmap.save(cachePath, "PNG");
+}
+
+int SearchService::enumerateUSNSection(std::tuple<int64_t, int64_t> section) {
+#ifdef _WIN32
+    const auto [lowUsn, highUsn] = section;
+
+    HANDLE device                = INVALID_HANDLE_VALUE;
+    device = CreateFileW(L"\\\\.\\C:", GENERIC_READ,
+                         FILE_SHARE_READ | FILE_SHARE_WRITE, nullptr,
+                         OPEN_EXISTING, 0, nullptr);
+    if (INVALID_HANDLE_VALUE == device) {
+        m_logger->error("Create device handle failed: {}", GetLastError());
+        return -1;
+    }
+
+    MFT_ENUM_DATA mft = {
+        .StartFileReferenceNumber = 0, .LowUsn = lowUsn, .HighUsn = highUsn};
+    BYTE buffer[USN_RECORD_MAX_NUM * USN_RECORD_SIZE] = {0};
+    std::unordered_map<int64_t, USNRecord> validRecords;
+
+    auto roughFilter = [](DWORD reason, DWORD attr) {
+        // We focus on `create, delete` for `directory` and `symbolic link`
+        return (reason & static_cast<DWORD>(USN_REASON_FILE_CREATE |
+                                            USN_REASON_FILE_DELETE)) &&
+               (attr & static_cast<DWORD>(FILE_ATTRIBUTE_DIRECTORY |
+                                          FILE_ATTRIBUTE_REPARSE_POINT));
+    };
+
+    for (;;) {
+        DWORD bytesReturned = 0;
+        auto  rc =
+            DeviceIoControl(device, FSCTL_ENUM_USN_DATA, &mft, sizeof(mft),
+                            buffer, sizeof(buffer), &bytesReturned, nullptr);
+        if (!rc) {
+            if (ERROR_HANDLE_EOF == rc)
+                break;
+
+            m_logger->error("FSCTL_ENUM_USN_DATA error: {}", GetLastError());
+            break;
+        }
+
+        auto  nextSart    = *reinterpret_cast<DWORDLONG *>(buffer);
+
+        BYTE *p           = buffer + sizeof(DWORDLONG);
+        DWORD remainBytes = bytesReturned - sizeof(DWORDLONG);
+
+        while (remainBytes > 0) {
+            auto *record = reinterpret_cast<USN_RECORD_V2 *>(p);
+
+            if (roughFilter(record->Reason, record->FileAttributes)) {
+                USNRecord item;
+                item.usn    = static_cast<int64_t>(record->Usn);
+                item.reason = static_cast<int64_t>(record->Reason);
+                item.frn    = static_cast<int64_t>(record->FileReferenceNumber);
+                item.pfrn =
+                    static_cast<int64_t>(record->ParentFileReferenceNumber);
+                item.fileAttr = static_cast<int64_t>(record->FileAttributes);
+                item.fileName = std::wstring(
+                    reinterpret_cast<WCHAR *>(reinterpret_cast<BYTE *>(record) +
+                                              record->FileNameOffset),
+                    record->FileNameLength / sizeof(WCHAR));
+
+                // Update with latestest item
+                validRecords[item.frn] = item;
+            }
+
+            p += record->RecordLength;
+            remainBytes -= record->RecordLength;
+        }
+
+        mft.StartFileReferenceNumber = nextSart;
+    }
+
+    auto newSymlinkFilter = [](int64_t reason, int64_t attr) {
+        return (!(attr & static_cast<int64_t>(FILE_ATTRIBUTE_DIRECTORY))) &&
+               (reason & static_cast<int64_t>(USN_REASON_FILE_CREATE));
+    };
+
+    auto delSymlinkFilter = [](int64_t reason, int64_t attr) {
+        return (!(attr & static_cast<int64_t>(FILE_ATTRIBUTE_DIRECTORY))) &&
+               (reason & static_cast<int64_t>(USN_REASON_FILE_DELETE));
+    };
+
+    std::vector<SearchData>   newRecords;
+    std::vector<std::wstring> delRecords;
+    for (const auto [_, record] : validRecords) {
+        if (newSymlinkFilter(record.reason, record.fileAttr)) {
+            // TODO: Build full path
+        } else if (delSymlinkFilter(record.reason, record.fileAttr)) {
+            // TODO: Record name to delete later
+            delRecords.push_back(record.fileName);
+        }
+    }
+
+    int irc = m_searchRepo->BatchInsert(newRecords);
+    if (0 != irc) {
+        m_logger->error("BatchInsert failed");
+    }
+
+    int drc = m_searchRepo->BatchDeleteByName(delRecords);
+    if (0 != drc) {
+        m_logger->error("BatchDelete failed");
+    }
+
+    return irc == 0 && drc == 0;
+#else
+    return -1;
+#endif // _WIN32
 }

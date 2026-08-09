@@ -23,6 +23,15 @@ class SearchService {
     std::vector<SearcResult> PrefixMatch(const QString &keyword);
 
   private:
+    typedef struct {
+        int64_t      usn;
+        int64_t      reason;
+        int64_t      frn;
+        int64_t      pfrn;
+        int64_t      fileAttr;
+        std::wstring fileName;
+    } USNRecord;
+
     // Invoked when the app first startup
     int boot(std::string_view);
 
@@ -38,8 +47,12 @@ class SearchService {
     bool    cacheFileIcon(const QString &filePath, const QString &cachePath,
                           int iconSize = 64);
 
+    int     enumerateUSNSection(std::tuple<int64_t, int64_t> section);
+
   private:
     std::shared_ptr<spdlog::logger>         m_logger;
     std::shared_ptr<SearchSQLiteRepository> m_searchRepo;
     LauncherXTimer                          m_timer;
+
+    int64_t                                 m_nxtUSN;
 };

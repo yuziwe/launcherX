@@ -12,8 +12,8 @@ using Catch::Matchers::Equals;
 #define SQLITE_USN_DEFAULT 1
 
 const auto TEST_DB_FILE_PATH = "repo_test.db";
-auto       logger       = spdlog::stdout_logger_st("repo-test-main");
-auto       repo         = std::make_unique<SearchSQLiteRepository>(logger);
+auto       logger            = spdlog::stdout_logger_st("repo-test-main");
+auto       repo              = std::make_unique<SearchSQLiteRepository>(logger);
 
 TEST_CASE("Repository lifecycle test") {
     REQUIRE(repo->Init(TEST_DB_FILE_PATH) == 0);
@@ -83,6 +83,21 @@ TEST_CASE("Repository lifecycle test") {
         std::vector<SearchData> records;
         REQUIRE(repo->PrefixMatch("Goo", records) == 0);
         REQUIRE(records.size() == 100);
+    }
+
+    SECTION("BatchDeleteByName") {
+        char                     buffer[1024] = {0};
+        std::vector<std::string> names;
+        for (int i = 0; i < 50; ++i) {
+            memset(buffer, 0, sizeof(buffer));
+            snprintf(buffer, sizeof(buffer), "%s%d", "Google", i);
+            names.push_back(buffer);
+        }
+        REQUIRE(repo->BatchDeleteByName(names) == 0);
+
+        std::vector<SearchData> records;
+        REQUIRE(repo->PrefixMatch("Goo", records) == 0);
+        REQUIRE(records.size() == 50);
     }
 }
 

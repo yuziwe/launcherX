@@ -272,7 +272,7 @@ int SearchSQLiteRepository::BatchInsert(
         return -1;
     }
 
-    for (auto &record : records) {
+    for (const auto &record : records) {
         memset(sql, 0, sizeof(sql));
 
         (void)sqlite3_snprintf(sizeof(sql), sql,
@@ -339,9 +339,44 @@ int SearchSQLiteRepository::DeleteByName(const std::string &name) {
 }
 
 int SearchSQLiteRepository::BatchDeleteByName(
-    const std::vector<std::wstring> &names) {
-    // TODO:
-    return 0;
+    const std::vector<std::string> &names) {
+    int           rc                        = 0;
+    char         *errMsg                    = nullptr;
+    sqlite3_stmt *stmt                      = NULL;
+    char          sql[SQLITE_STATEMENT_LEN] = {0};
+    int           success                   = 0;
+
+    if (!m_db) {
+        m_logger->error("Invalid database handle");
+        return -1;
+    }
+
+    if (0 != beginTransaction()) {
+        return -1;
+    }
+
+    for (const auto &name : names) {
+        memset(sql, 0, sizeof(sql));
+        (void)sqlite3_snprintf(sizeof(sql), sql,
+                               "UPDATE %s SET valid = 0 WHERE app_name = '%s';",
+                               SQLITE_APP_TABLE, name.c_str());
+
+        rc = sqlite3_exec(m_db, sql, NULL, NULL, &errMsg);
+        if (SQLITE_OK != rc) {
+            m_logger->error("Execute SQL failed: {}", errMsg);
+            m_logger->flush();
+            sqlite3_free(errMsg);
+            break;
+        }
+
+        success++;
+    }
+
+    if (success != names.size()) {
+        return rollback();
+    }
+
+    return commit();
 }
 
 int SearchSQLiteRepository::UpdateByName(const std::string &name,

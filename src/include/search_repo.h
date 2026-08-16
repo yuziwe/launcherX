@@ -30,7 +30,7 @@ class SearchRepository {
 
     virtual int  DeleteByName(const std::string &name)                     = 0;
 
-    virtual int  BatchDeleteByName(const std::vector<std::wstring> &names) = 0;
+    virtual int  BatchDeleteByName(const std::vector<std::string> &names) = 0;
 
     virtual int  UpdateByName(const std::string &name,
                               const SearchData  &record)                   = 0;
@@ -60,7 +60,7 @@ class SearchSQLiteRepository : public SearchRepository {
 
     int     DeleteByName(const std::string &name) override;
 
-    int     BatchDeleteByName(const std::vector<std::wstring> &names) override;
+    int     BatchDeleteByName(const std::vector<std::string> &names) override;
 
     int     UpdateByName(const std::string &name,
                          const SearchData  &record) override;

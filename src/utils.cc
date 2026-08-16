@@ -61,3 +61,65 @@ LauncherXUtilError RunAsAdministrator() {
     return LauncherXUtilError::Unsupport;
 #endif // _WIN32
 }
+
+std::string U16ToU8(const std::wstring &&str) {
+#ifdef _WIN32
+    if (str.empty())
+        return "";
+    int len = WideCharToMultiByte(CP_UTF8, 0, str.c_str(),
+                                  static_cast<int>(str.size()), nullptr, 0,
+                                  nullptr, nullptr);
+    if (!len)
+        return "";
+    std::string convStr(len, '\0');
+    if (!WideCharToMultiByte(CP_UTF8, 0, str.c_str(),
+                             static_cast<int>(str.size()), &convStr[0], len,
+                             nullptr, nullptr)) {
+        return "";
+    }
+    return convStr;
+#else
+    return "";
+#endif // _WIN32
+}
+
+std::wstring U8ToU16(const std::string &&str) {
+#ifdef _WIN32
+    if (str.empty())
+        return L"";
+    int len = MultiByteToWideChar(CP_UTF8, 0, str.c_str(),
+                                  static_cast<int>(str.size()), nullptr, 0);
+    if (!len)
+        return L"";
+    std::wstring convStr(len, L'\0');
+    if (!MultiByteToWideChar(CP_UTF8, 0, str.c_str(),
+                             static_cast<int>(str.size()), &convStr[0], len)) {
+        return L"";
+    }
+    return convStr;
+#else
+    return "";
+#endif // _WIN32
+}
+
+uint64_t GetCatelogFrn(const std::string &dir) {
+#ifdef _WIN32
+    auto   conv = U8ToU16(std::move(dir));
+    HANDLE hd = CreateFileW(conv.data(), FILE_READ_ATTRIBUTES, 0, nullptr,
+                            OPEN_EXISTING, FILE_FLAG_BACKUP_SEMANTICS, nullptr);
+    if (INVALID_HANDLE_VALUE == hd)
+        return 0;
+
+    FILE_ID_INFO info{};
+    uint64_t     frn;
+    if (0 != GetFileInformationByHandleEx(hd, FileIdInfo, &info,
+                                          sizeof(FILE_ID_INFO))) {
+        frn = *(uint64_t *)&info.FileId;
+    }
+
+    CloseHandle(hd);
+    return frn;
+#else
+    return 0;
+#endif // _WIN32
+}

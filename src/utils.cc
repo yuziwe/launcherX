@@ -114,7 +114,7 @@ uint64_t GetCatelogFrn(const std::string &dir) {
     uint64_t     frn;
     if (0 != GetFileInformationByHandleEx(hd, FileIdInfo, &info,
                                           sizeof(FILE_ID_INFO))) {
-        frn = *(uint64_t *)&info.FileId;
+        frn = *reinterpret_cast<uint64_t *>(&info.FileId);
     }
 
     CloseHandle(hd);

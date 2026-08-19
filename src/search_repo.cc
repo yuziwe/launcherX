@@ -268,6 +268,9 @@ int SearchSQLiteRepository::BatchInsert(
         return -1;
     }
 
+    if (records.empty())
+        return 0;
+
     if (0 != beginTransaction()) {
         return -1;
     }
@@ -350,6 +353,9 @@ int SearchSQLiteRepository::BatchDeleteByName(
         m_logger->error("Invalid database handle");
         return -1;
     }
+
+    if (names.empty())
+        return 0;
 
     if (0 != beginTransaction()) {
         return -1;

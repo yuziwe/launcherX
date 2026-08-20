@@ -28,8 +28,6 @@ qt_add_executable(launcherX
     src/include/search_service.h
     src/search_repo.cc
     src/include/search_repo.h
-    src/timer.cc
-    src/include/timer.h
     src/utils.cc
     src/include/utils.h
     src/entry.cc

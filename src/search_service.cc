@@ -38,6 +38,7 @@ int SearchService::Init() {
     if (0 != frn) {
         m_interest[frn] =
             std::move(userDesktopPath.absolutePath().toUtf8().data());
+        m_logger->debug("user desktop frn: {}", frn);
     } else {
         m_logger->error("Failed to get user desktop frn");
         return -1;
@@ -49,6 +50,7 @@ int SearchService::Init() {
     if (0 != frn) {
         m_interest[frn] =
             std::move(userStartMenuPath.absolutePath().toUtf8().data());
+        m_logger->debug("user start menu frn: {}", frn);
     } else {
         m_logger->error("Failed to get user start menu frn");
         return -1;
@@ -60,6 +62,7 @@ int SearchService::Init() {
     if (0 != frn) {
         m_interest[frn] =
             std::move(systemDesktopPath.absolutePath().toUtf8().data());
+        m_logger->debug("system desktop frn: {}", frn);
     } else {
         m_logger->error("Failed to get system desktop frn");
         return -1;
@@ -71,6 +74,7 @@ int SearchService::Init() {
     if (0 != frn) {
         m_interest[frn] =
             std::move(systemStartMenuPath.absolutePath().toUtf8().data());
+        m_logger->debug("system start menu frn: {}", frn);
     } else {
         m_logger->error("Failed to get system start menu frn");
         return -1;
@@ -292,24 +296,24 @@ bool SearchService::buildFullPath(
 #ifdef _WIN32
     bool                     valid = false;
     std::vector<std::string> track;
-    uint64_t                 frn = 0;
+    uint64_t                 pfrn = 0;
 
     track.push_back(record.fileName);
 
     auto it = recordMap.find(record.pfrn);
     while (it != recordMap.end()) {
-        frn = it->first;
+        pfrn = it->second.pfrn;
         track.push_back(it->second.fileName);
         it = recordMap.find(it->second.pfrn);
     }
 
-    auto base = m_interest.find(frn);
+    auto base = m_interest.find(pfrn);
     if (base == m_interest.end()) {
-        m_logger->warn("Not us interested: {}", record.fileName);
+        m_logger->warn("Not us interested: {}, top pfrn: {}", record.fileName,
+                       pfrn);
         return false;
     }
 
-    track.pop_back();
     std::reverse(track.begin(), track.end());
 
     std::filesystem::path interestPath(base->second);
@@ -345,7 +349,12 @@ int SearchService::enumerateUSNSection(std::tuple<int64_t, int64_t> section) {
 
     READ_USN_JOURNAL_DATA readData = {0};
     readData.StartUsn              = lowUsn;
-    readData.ReasonMask      = USN_REASON_FILE_CREATE | USN_REASON_FILE_DELETE;
+    // Delete force -> USN_REASON_FILE_DELETE
+    // Move file to bin -> USN_REASON_RENAME_OLD_NAME
+    // Move directory to bin -> USN_REASON_CLOSE & USN_REASON_SECURITY_CHANGE
+    readData.ReasonMask = USN_REASON_RENAME_OLD_NAME | USN_REASON_FILE_DELETE |
+                          USN_REASON_FILE_CREATE | USN_REASON_RENAME_NEW_NAME |
+                          USN_REASON_CLOSE | USN_REASON_SECURITY_CHANGE;
     readData.MinMajorVersion = m_journalData.minMajorVersion;
     readData.MaxMajorVersion = m_journalData.maxMajorVersion;
     readData.UsnJournalID    = m_journalData.usnJournalID;
@@ -353,12 +362,10 @@ int SearchService::enumerateUSNSection(std::tuple<int64_t, int64_t> section) {
     BYTE buffer[USN_RECORD_MAX_NUM * USN_RECORD_SIZE] = {0};
     std::unordered_map<uint64_t, USNRecord> validRecords;
 
-    auto roughFilter = [](DWORD reason, DWORD attr) {
-        // We focus on `create, delete` for `directory` and `symbolic link`
-        return (reason & static_cast<DWORD>(USN_REASON_FILE_CREATE |
-                                            USN_REASON_FILE_DELETE)) &&
-               (attr & static_cast<DWORD>(FILE_ATTRIBUTE_DIRECTORY |
-                                          FILE_ATTRIBUTE_REPARSE_POINT));
+    auto                                    roughFilter = [](DWORD attr) {
+        // We focus on `create, delete` for `directory` and `common file`
+        return (attr & static_cast<DWORD>(FILE_ATTRIBUTE_DIRECTORY |
+                                          FILE_ATTRIBUTE_ARCHIVE));
     };
 
     bool reachedHighUSN = false;
@@ -383,72 +390,80 @@ int SearchService::enumerateUSNSection(std::tuple<int64_t, int64_t> section) {
         DWORD remainBytes = bytesReturned - sizeof(USN);
 
         while (remainBytes > 0) {
-            auto *record = reinterpret_cast<USN_RECORD_V3 *>(p);
+            auto *r = reinterpret_cast<USN_RECORD *>(p);
 
-            // TODO: Capabilities based on MajorVersion
-            // e.g.
-            // auto *record = reinterpret_cast<USN_RECORD *>(p);
-            // if (record->MajorVersion == 3) {
-            //      record = reinterpret_cast<USN_RECORD_v3 *>(p);
-            //      ...
-            // }
+            // Capabilities based on MajorVersion
+            if (r->MajorVersion == 3) {
+                auto *record = reinterpret_cast<USN_RECORD_V3 *>(p);
 
-            if (static_cast<int64_t>(record->Usn) >= highUsn) {
-                m_logger->debug("Reached higher USN: {}",
-                                static_cast<int64_t>(record->Usn));
-                reachedHighUSN = true;
-                break;
+                if (static_cast<int64_t>(record->Usn) >= highUsn) {
+                    m_logger->debug("Reached highest USN: {}",
+                                    static_cast<int64_t>(record->Usn));
+                    reachedHighUSN = true;
+                    break;
+                }
+
+                if (roughFilter(record->FileAttributes)) {
+                    USNRecord item;
+                    item.usn    = static_cast<int64_t>(record->Usn);
+                    item.reason = static_cast<int64_t>(record->Reason);
+                    item.frn    = *reinterpret_cast<uint64_t *>(
+                        &record->FileReferenceNumber);
+                    item.pfrn = *reinterpret_cast<uint64_t *>(
+                        &record->ParentFileReferenceNumber);
+                    item.fileAttr =
+                        static_cast<int64_t>(record->FileAttributes);
+                    item.fileName = U16ToU8(std::move(
+                        std::wstring(reinterpret_cast<WCHAR *>(
+                                         reinterpret_cast<BYTE *>(record) +
+                                         record->FileNameOffset),
+                                     record->FileNameLength / sizeof(WCHAR))));
+
+                    m_logger->debug("frn: {}, pfrn: {}, name: {}", item.frn,
+                                    item.pfrn, item.fileName);
+                    // Update with latestest item
+                    validRecords[item.frn] = item;
+                }
             }
 
-            if (roughFilter(record->Reason, record->FileAttributes)) {
-                USNRecord item;
-                item.usn    = static_cast<int64_t>(record->Usn);
-                item.reason = static_cast<int64_t>(record->Reason);
-                item.frn =
-                    *reinterpret_cast<uint64_t *>(&record->FileReferenceNumber);
-                item.pfrn = *reinterpret_cast<uint64_t *>(
-                    &record->ParentFileReferenceNumber);
-                item.fileAttr = static_cast<int64_t>(record->FileAttributes);
-                item.fileName = U16ToU8(std::move(std::wstring(
-                    reinterpret_cast<WCHAR *>(reinterpret_cast<BYTE *>(record) +
-                                              record->FileNameOffset),
-                    record->FileNameLength / sizeof(WCHAR))));
-
-                // Update with latestest item
-                validRecords[item.frn] = item;
-            }
-
-            p += record->RecordLength;
-            remainBytes -= record->RecordLength;
+            p += r->RecordLength;
+            remainBytes -= r->RecordLength;
         }
 
         readData.StartUsn = nextSart;
     }
 
-    auto newSymlinkFilter = [](int64_t reason, int64_t attr) {
-        return (!(attr & static_cast<int64_t>(FILE_ATTRIBUTE_DIRECTORY))) &&
-               (reason & static_cast<int64_t>(USN_REASON_FILE_CREATE));
+    auto directoryFilter = [](int64_t attr) {
+        return attr & static_cast<int64_t>(FILE_ATTRIBUTE_DIRECTORY);
     };
 
-    auto delSymlinkFilter = [](int64_t reason, int64_t attr) {
-        return (!(attr & static_cast<int64_t>(FILE_ATTRIBUTE_DIRECTORY))) &&
-               (reason & static_cast<int64_t>(USN_REASON_FILE_DELETE));
+    auto newFileFilter = [](int64_t reason) {
+        return reason & static_cast<int64_t>(USN_REASON_FILE_CREATE);
+    };
+
+    auto delFileFilter = [](int64_t reason) {
+        return reason & static_cast<int64_t>(USN_REASON_FILE_DELETE);
     };
 
     std::vector<SearchData>  newRecords;
     std::vector<std::string> delRecords;
     char                     cacheIconPath[_MAX_PATH] = {0};
     for (const auto [_, record] : validRecords) {
-        if (newSymlinkFilter(record.reason, record.fileAttr)) {
-            // Build full path
-            std::string fullPath;
-            if (!buildFullPath(validRecords, record, fullPath)) {
-                m_logger->error("Failed to construct full path for {}",
-                                record.fileName.c_str());
-                continue;
-            }
+        if (directoryFilter(record.fileAttr))
+            continue;
 
-            m_logger->debug("Got full path: {}", fullPath);
+        // Build full path
+        std::string fullPath;
+        if (!buildFullPath(validRecords, record, fullPath)) {
+            m_logger->error("Failed to construct full path for {}",
+                            record.fileName.c_str());
+            continue;
+        }
+
+        m_logger->debug("Got full path: {}", fullPath);
+
+        if (newFileFilter(record.reason)) {
+            m_logger->debug("add: {}", record.fileName);
 
             SearchData data;
             snprintf(data.name, sizeof(data.name), "%s",
@@ -456,7 +471,7 @@ int SearchService::enumerateUSNSection(std::tuple<int64_t, int64_t> section) {
             snprintf(data.path, sizeof(data.path), "%s", fullPath.data());
 
             memset(cacheIconPath, 0, sizeof(cacheIconPath));
-            snprintf(cacheIconPath, sizeof(cacheIconPath), "%s/%lld.png",
+            snprintf(cacheIconPath, sizeof(cacheIconPath), "%s/%llu.png",
                      cacheDir.absolutePath().toUtf8().data(),
                      HashBytes(data.name, strlen(data.name)));
 
@@ -467,7 +482,8 @@ int SearchService::enumerateUSNSection(std::tuple<int64_t, int64_t> section) {
             }
 
             newRecords.push_back(data);
-        } else if (delSymlinkFilter(record.reason, record.fileAttr)) {
+        } else if (delFileFilter(record.reason)) {
+            m_logger->debug("del: {}", record.fileName);
             delRecords.push_back(record.fileName);
         }
     }

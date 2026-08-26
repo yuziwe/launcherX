@@ -29,3 +29,6 @@ const auto SQLITE_USN_DEFAULT            = 1;
 const auto SYNC_USN_PERIOD    = 5 * 1000;
 const auto USN_RECORD_SIZE    = 1024;
 const auto USN_RECORD_MAX_NUM = 64;
+const auto FNI_SIZE           = 1024;
+const auto FNI_MAX_NUM        = 64;
+const auto EVT_TIMEOUT        = 200;

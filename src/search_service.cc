@@ -7,19 +7,26 @@
 #include <QIcon>
 #include <QStringList>
 #include <filesystem>
-#include <unordered_map>
-#include <vector>
-
-#ifdef _WIN32
-#include <Windows.h>
-#include <winioctl.h>
-#endif // _WIN32
 
 SearchService::SearchService(std::shared_ptr<spdlog::logger>         logger,
                              std::shared_ptr<SearchSQLiteRepository> repo)
-    : m_logger(logger), m_searchRepo(repo), m_journalData() {}
+    : m_logger(logger), m_searchRepo(repo), m_journalData(), m_stop(false) {}
 
-SearchService::~SearchService() { m_searchRepo->DeInit(); }
+SearchService::~SearchService() {
+    m_searchRepo->DeInit();
+
+    m_stop = true;
+    m_thread.join();
+
+    for (const auto &x : m_fni) {
+        delete[] x.buffer;
+        delete x.overlapped;
+#ifdef _WIN32
+        CloseHandle(reinterpret_cast<HANDLE *>(x.hEvent));
+        CloseHandle(reinterpret_cast<HANDLE *>(x.hDevice));
+#endif // _WIN32
+    }
+}
 
 int SearchService::Init() {
     int  rc = 0;
@@ -107,11 +114,103 @@ int SearchService::Init() {
         syncUSN(lastUSN);
     }
 
+// TODO: Start monitoring interested path
+#ifdef _WIN32
+    HANDLE dev = INVALID_HANDLE_VALUE;
+    for (const auto &[_, path] : m_interest) {
+        dev = CreateFileW(U8ToU16(std::move(path)).c_str(), FILE_LIST_DIRECTORY,
+                          FILE_SHARE_READ | FILE_SHARE_WRITE, nullptr,
+                          OPEN_EXISTING,
+                          FILE_ATTRIBUTE_ARCHIVE | FILE_FLAG_BACKUP_SEMANTICS |
+                              FILE_FLAG_OVERLAPPED,
+                          nullptr);
+        if (INVALID_HANDLE_VALUE == dev) {
+            m_logger->error("Failed to open directory: {}", path);
+            continue;
+        }
+
+        uint8_t *buffer = new uint8_t[FNI_MAX_NUM * FNI_SIZE]();
+        if (nullptr == buffer) {
+            m_logger->error("Failed to create buffer");
+            CloseHandle(dev);
+            continue;
+        }
+
+        LPOVERLAPPED lpoverlapped = new OVERLAPPED();
+        if (nullptr == lpoverlapped) {
+            m_logger->error("Failed to create overlapped");
+            delete[] buffer;
+            CloseHandle(dev);
+            continue;
+        }
+
+        auto evt = CreateEvent(nullptr, FALSE, FALSE, nullptr);
+        if (nullptr == evt) {
+            m_logger->error("Failed to create event: {}", GetLastError());
+            delete lpoverlapped;
+            delete[] buffer;
+            CloseHandle(dev);
+            continue;
+        }
+
+        if (!ReadDirectoryChangesExW(
+                dev, (DWORD *)&buffer, FNI_MAX_NUM * FNI_SIZE, true,
+                FILE_NOTIFY_CHANGE_FILE_NAME | FILE_NOTIFY_CHANGE_CREATION,
+                nullptr, lpoverlapped, nullptr,
+                ReadDirectoryNotifyExtendedInformation)) {
+            m_logger->error("Failed to read directory changes");
+            CloseHandle(evt);
+            delete lpoverlapped;
+            delete[] buffer;
+            CloseHandle(dev);
+        }
+
+        FNIContext ctx = {
+            *reinterpret_cast<int64_t *>(dev),
+            *reinterpret_cast<int64_t *>(evt),
+            buffer,
+            lpoverlapped,
+        };
+
+        m_evts.push_back(reinterpret_cast<int64_t *>(evt));
+        m_fni.push_back(ctx);
+    }
+#endif // _WIN32
+
+    m_thread = std::thread([&]() {
+        while (!m_stop) {
+            auto dwEvent = WaitForMultipleObjects(
+                static_cast<DWORD>(m_fni.size()),
+                reinterpret_cast<HANDLE *>(m_evts.data()), false, EVT_TIMEOUT);
+            switch (dwEvent) {
+            case WAIT_OBJECT_0:
+                // TODO: userDesktopPath
+                break;
+            case WAIT_OBJECT_0 + 1:
+                // TODO: userStartMenuPath
+                break;
+            case WAIT_OBJECT_0 + 2:
+                // TODO: systemDesktopPath
+                break;
+            case WAIT_OBJECT_0 + 3:
+                // TODO: systemStartMenuPath
+                break;
+            case WAIT_TIMEOUT:
+                break;
+            default:
+                m_logger->error("Wait error: {}", GetLastError());
+                m_stop = true;
+                break;
+            }
+        }
+    });
+
     m_logger->debug("Booted");
+
     return 0;
 }
 
-std::vector<SearcResult> SearchService::PrefixMatch(const QString &keyword) {
+std::vector<SearchResult> SearchService::PrefixMatch(const QString &keyword) {
     return {};
 }
 

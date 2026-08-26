@@ -2,14 +2,19 @@
 #include "search_repo.h"
 #include <QIcon>
 #include <QString>
+#include <thread>
 #include <unordered_map>
 #include <vector>
+#ifdef _WIN32
+#include <Windows.h>
+#include <winioctl.h>
+#endif // _WIN32
 
-typedef struct _SearcResult {
+typedef struct {
     QIcon   icon;
     QString content;
     QString path;
-} SearcResult;
+} SearchResult;
 
 class SearchService {
   public:
@@ -18,9 +23,9 @@ class SearchService {
     virtual ~SearchService();
 
   public:
-    int                      Init();
+    int                       Init();
 
-    std::vector<SearcResult> PrefixMatch(const QString &keyword);
+    std::vector<SearchResult> PrefixMatch(const QString &keyword);
 
   private:
     typedef struct {
@@ -39,6 +44,13 @@ class SearchService {
         std::string fileName;
     } USNRecord;
 
+    typedef struct {
+        int64_t      hDevice;
+        int64_t      hEvent;
+        uint8_t     *buffer;
+        LPOVERLAPPED overlapped;
+    } FNIContext;
+
     // Invoked when the app first startup
     int boot(std::string_view);
 
@@ -49,10 +61,10 @@ class SearchService {
     int updateUSN(int64_t nxtUSN);
 
     // Get current USN journal
-    int getJournalData();
+    int  getJournalData();
 
-    bool    cacheFileIcon(const QString &filePath, const QString &cachePath,
-                          int iconSize = 64);
+    bool cacheFileIcon(const QString &filePath, const QString &cachePath,
+                       int iconSize = 64);
 
     bool buildFullPath(const std::unordered_map<uint64_t, USNRecord> &recordMap,
                        const USNRecord &record, std::string &path);
@@ -66,4 +78,9 @@ class SearchService {
     std::unordered_map<uint64_t, std::string> m_interest;
 
     USNJournalData                            m_journalData;
+
+    std::thread                               m_thread;
+    std::atomic_bool                          m_stop;
+    std::vector<int64_t *>                    m_evts;
+    std::vector<FNIContext>                   m_fni;
 };

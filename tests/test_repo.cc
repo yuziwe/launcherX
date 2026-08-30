@@ -53,8 +53,6 @@ TEST_CASE("Repository lifecycle test") {
         REQUIRE(repo->BatchInsert(records) == 0);
     }
 
-    SECTION("DeleteByName") { REQUIRE(repo->DeleteByName("Telegram") == 0); }
-
     SECTION("UpdateByName") {
         SearchData record;
         snprintf(record.name, sizeof(record.name), "VSCode");
@@ -67,6 +65,8 @@ TEST_CASE("Repository lifecycle test") {
 
         REQUIRE(repo->UpdateByName("Telegram", record) == 0);
     }
+
+    SECTION("DeleteByName") { REQUIRE(repo->DeleteByName("VSCode") == 0); }
 
     SECTION("GetOne") {
         SearchData record;
@@ -97,6 +97,87 @@ TEST_CASE("Repository lifecycle test") {
 
         std::vector<SearchData> records;
         REQUIRE(repo->PrefixMatch("Goo", records) == 0);
+        REQUIRE(records.size() == 50);
+    }
+
+    SECTION("Escape InsertOne") {
+        SearchData record;
+        snprintf(record.name, sizeof(record.name), "%s", "Sid's CIV");
+        snprintf(record.path, sizeof(record.path),
+                 "C:\\Users\\xxx\\AppData\\Roaming\\Telegram's "
+                 "Desktop\\X's.exe");
+        snprintf(record.icon, sizeof(record.icon),
+                 "4624d4f1c8ab4ee8fb9804fee98594df7f3e9d38ec3cb18cc8502ca64"
+                 "966a716");
+        REQUIRE(repo->InsertOne(record) == 0);
+    }
+
+    SECTION("Escape BatchInsert") {
+        std::vector<SearchData> records(100);
+
+        for (int i = 0; i < 100; ++i) {
+            SearchData record;
+            snprintf(record.name, sizeof(record.name), "%s%d", "Twitter's", i);
+            snprintf(record.path, sizeof(record.path),
+                     "C:\\Users\\xxx\\AppData\\Roaming\\Telegram "
+                     "Desktop\\Chrome's.exe");
+            snprintf(record.icon, sizeof(record.icon),
+                     "4624d4f1c8ab4ee8fb9804fee98594df7f3e9d38ec3cb18cc8502ca64"
+                     "966a716");
+
+            records.push_back(record);
+        }
+
+        REQUIRE(repo->BatchInsert(records) == 0);
+    }
+
+    SECTION("Escape UpdateByName") {
+        SearchData record;
+        snprintf(record.name, sizeof(record.name), "Telegram's");
+        snprintf(
+            record.path, sizeof(record.path),
+            "C:\\Users\\xxx\\AppData\\Roaming\\Telegram Desktop\\VSCode's.exe");
+        snprintf(
+            record.icon, sizeof(record.icon),
+            "4624d4f1c8ab4ee8fb9804fee98594df7f3e9d38ec3cb18cc8502ca64966a716");
+
+        REQUIRE(repo->UpdateByName("Sid's CIV", record) == 0);
+    }
+
+    SECTION("Escape DeleteByName") {
+        REQUIRE(repo->DeleteByName("Telegram's") == 0);
+    }
+
+    SECTION("Escape GetOne") {
+        SearchData record;
+        REQUIRE(repo->GetOne("Twitter's1", record) == 0);
+        REQUIRE_THAT(record.name, Equals("Twitter's1"));
+        REQUIRE_THAT(record.path,
+                     Equals("C:\\Users\\xxx\\AppData\\Roaming\\Telegram "
+                            "Desktop\\Chrome's.exe"));
+        REQUIRE_THAT(record.icon, Equals("4624d4f1c8ab4ee8fb9804fee98594df7f3e9"
+                                         "d38ec3cb18cc8502ca64966a716"));
+    }
+
+    SECTION("Escape PrefixMatch") {
+        std::vector<SearchData> records;
+        REQUIRE(repo->PrefixMatch("Twi", records) == 0);
+        REQUIRE_THAT(records[0].name, Equals("Twitter's0"));
+        REQUIRE(records.size() == 100);
+    }
+
+    SECTION("Escape BatchDeleteByName") {
+        char                     buffer[1024] = {0};
+        std::vector<std::string> names;
+        for (int i = 0; i < 50; ++i) {
+            memset(buffer, 0, sizeof(buffer));
+            snprintf(buffer, sizeof(buffer), "%s%d", "Twitter's", i);
+            names.push_back(buffer);
+        }
+        REQUIRE(repo->BatchDeleteByName(names) == 0);
+
+        std::vector<SearchData> records;
+        REQUIRE(repo->PrefixMatch("Twitter", records) == 0);
         REQUIRE(records.size() == 50);
     }
 }

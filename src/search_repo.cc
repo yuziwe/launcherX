@@ -1,5 +1,6 @@
 #include "search_repo.h"
 #include "constant.h"
+#include <regex>
 #include <stdint.h>
 
 SearchSQLiteRepository::SearchSQLiteRepository(
@@ -224,12 +225,17 @@ int SearchSQLiteRepository::InsertOne(const SearchData &record) {
         return -1;
     }
 
+    std::string convertName =
+        std::regex_replace(record.name, std::regex("'"), "''");
+    std::string convertPath =
+        std::regex_replace(record.path, std::regex("'"), "''");
+
     (void)sqlite3_snprintf(sizeof(sql), sql,
                            "INSERT INTO %s"
                            "(app_name, app_path, app_icon, valid)"
                            "VALUES ('%s', '%s', '%s', 1);",
-                           SQLITE_APP_TABLE, record.name, record.path,
-                           record.icon);
+                           SQLITE_APP_TABLE, convertName.c_str(),
+                           convertPath.c_str(), record.icon);
 
     do {
         rc = sqlite3_prepare_v2(m_db, sql, sizeof(sql), &stmt, NULL);
@@ -278,11 +284,16 @@ int SearchSQLiteRepository::BatchInsert(
     for (const auto &record : records) {
         memset(sql, 0, sizeof(sql));
 
+        std::string convertName =
+            std::regex_replace(record.name, std::regex("'"), "''");
+        std::string convertPath =
+            std::regex_replace(record.path, std::regex("'"), "''");
+
         (void)sqlite3_snprintf(sizeof(sql), sql,
                                "INSERT INTO %s(app_name, app_path, app_icon, "
                                "valid) VALUES ('%s', '%s', '%s', %d)",
-                               SQLITE_APP_TABLE, record.name, record.path,
-                               record.icon, 1);
+                               SQLITE_APP_TABLE, convertName.c_str(),
+                               convertPath.c_str(), record.icon, 1);
 
         rc = sqlite3_exec(m_db, sql, NULL, NULL, &errMsg);
         if (SQLITE_OK != rc) {
@@ -312,9 +323,11 @@ int SearchSQLiteRepository::DeleteByName(const std::string &name) {
         return -1;
     }
 
+    std::string convertName = std::regex_replace(name, std::regex("'"), "''");
+
     (void)sqlite3_snprintf(sizeof(sql), sql,
                            "UPDATE %s SET valid = 0 WHERE app_name = '%s';",
-                           SQLITE_APP_TABLE, name.c_str());
+                           SQLITE_APP_TABLE, convertName.c_str());
 
     do {
         rc = sqlite3_prepare_v2(m_db, sql, sizeof(sql), &stmt, NULL);
@@ -363,9 +376,13 @@ int SearchSQLiteRepository::BatchDeleteByName(
 
     for (const auto &name : names) {
         memset(sql, 0, sizeof(sql));
+
+        std::string convertName =
+            std::regex_replace(name, std::regex("'"), "''");
+
         (void)sqlite3_snprintf(sizeof(sql), sql,
                                "UPDATE %s SET valid = 0 WHERE app_name = '%s';",
-                               SQLITE_APP_TABLE, name.c_str());
+                               SQLITE_APP_TABLE, convertName.c_str());
 
         rc = sqlite3_exec(m_db, sql, NULL, NULL, &errMsg);
         if (SQLITE_OK != rc) {
@@ -396,13 +413,21 @@ int SearchSQLiteRepository::UpdateByName(const std::string &name,
         return -1;
     }
 
+    std::string convertOldName =
+        std::regex_replace(name, std::regex("'"), "''");
+    std::string convertNewName =
+        std::regex_replace(record.name, std::regex("'"), "''");
+    std::string convertNewPath =
+        std::regex_replace(record.path, std::regex("'"), "''");
+
     (void)sqlite3_snprintf(sizeof(sql), sql,
                            "UPDATE %s SET "
                            "app_name = '%s',"
                            "app_path = '%s',"
                            "app_icon = '%s' WHERE app_name = '%s';",
-                           SQLITE_APP_TABLE, record.name, record.path,
-                           record.icon, name.c_str());
+                           SQLITE_APP_TABLE, convertNewName.c_str(),
+                           convertNewPath.c_str(), record.icon,
+                           convertOldName.c_str());
 
     do {
         rc = sqlite3_prepare_v2(m_db, sql, sizeof(sql), &stmt, NULL);
@@ -431,22 +456,24 @@ int SearchSQLiteRepository::UpdateByName(const std::string &name,
 
 int SearchSQLiteRepository::GetOne(const std::string &name,
                                    SearchData        &record) {
-    int            rc                        = 0;
-    sqlite3_stmt  *stmt                      = NULL;
-    char           sql[SQLITE_STATEMENT_LEN] = {0};
-    const uint8_t *appName                   = NULL;
-    const uint8_t *appPath                   = NULL;
-    const uint8_t *appIcon                   = NULL;
+    int           rc                        = 0;
+    sqlite3_stmt *stmt                      = NULL;
+    char          sql[SQLITE_STATEMENT_LEN] = {0};
+    char         *appName                   = NULL;
+    char         *appPath                   = NULL;
+    char         *appIcon                   = NULL;
 
     if (!m_db) {
         m_logger->error("Invalid database handle");
         return -1;
     }
 
+    std::string convertName = std::regex_replace(name, std::regex("'"), "''");
+
     (void)sqlite3_snprintf(sizeof(sql), sql,
                            "SELECT app_name, app_path, app_icon FROM %s "
-                           "WHERE valid = 1 AND app_name MATCH '%s'",
-                           SQLITE_APP_TABLE, name.c_str());
+                           "WHERE valid = 1 AND app_name = '%s'",
+                           SQLITE_APP_TABLE, convertName.c_str());
 
     do {
         rc = sqlite3_prepare_v2(m_db, sql, sizeof(sql), &stmt, NULL);
@@ -461,9 +488,9 @@ int SearchSQLiteRepository::GetOne(const std::string &name,
             break;
         }
 
-        appName = sqlite3_column_text(stmt, 0);
-        appPath = sqlite3_column_text(stmt, 1);
-        appIcon = sqlite3_column_text(stmt, 2);
+        appName = (char *)sqlite3_column_text(stmt, 0);
+        appPath = (char *)sqlite3_column_text(stmt, 1);
+        appIcon = (char *)sqlite3_column_text(stmt, 2);
     } while (0);
 
     (void)sqlite3_snprintf(sizeof(record.name), record.name, "%s", appName);
@@ -497,10 +524,13 @@ int SearchSQLiteRepository::PrefixMatch(const std::string       &keyword,
         return -1;
     }
 
+    std::string convertKeyword =
+        std::regex_replace(keyword, std::regex("'"), "''");
+
     (void)sqlite3_snprintf(sizeof(sql), sql,
                            "SELECT app_name, app_path, app_icon FROM %s "
                            "WHERE valid = 1 AND app_name MATCH '%s*'",
-                           SQLITE_APP_TABLE, keyword.c_str());
+                           SQLITE_APP_TABLE, convertKeyword.c_str());
     do {
         rc = sqlite3_prepare_v2(m_db, sql, sizeof(sql), &stmt, NULL);
         if (SQLITE_OK != rc) {

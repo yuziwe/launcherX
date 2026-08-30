@@ -18,19 +18,21 @@ SearchService::~SearchService() {
     m_stop = true;
     m_thread.join();
 
+    for (const auto &x : m_evts) {
+#ifdef _WIN32
+        CloseHandle(reinterpret_cast<HANDLE *>(x));
+#endif // _WIN32
+    }
     for (const auto &x : m_fni) {
         delete[] x.buffer;
-        delete x.overlapped;
+        delete x.overlap;
 #ifdef _WIN32
-        CloseHandle(reinterpret_cast<HANDLE *>(x.hEvent));
         CloseHandle(reinterpret_cast<HANDLE *>(x.hDevice));
 #endif // _WIN32
     }
 }
 
 int SearchService::Init() {
-    int  rc = 0;
-
     QDir cacheDir(std::filesystem::current_path().append(CACHE_PATH));
     if (!cacheDir.exists()) {
         if (!cacheDir.mkdir(".")) {
@@ -39,12 +41,15 @@ int SearchService::Init() {
         }
     }
 
+    std::vector<std::string> interestPaths;
+
     QDir userDesktopPath(QDir::homePath().append(DESKTOP_APP_USER_SCOPE_PATH));
     uint64_t frn = GetCatelogFrn(
         std::string(userDesktopPath.absolutePath().toUtf8().data()));
     if (0 != frn) {
         m_interest[frn] =
             std::move(userDesktopPath.absolutePath().toUtf8().data());
+        interestPaths.push_back(userDesktopPath.absolutePath().toUtf8().data());
         m_logger->debug("user desktop frn: {}", frn);
     } else {
         m_logger->error("Failed to get user desktop frn");
@@ -57,6 +62,8 @@ int SearchService::Init() {
     if (0 != frn) {
         m_interest[frn] =
             std::move(userStartMenuPath.absolutePath().toUtf8().data());
+        interestPaths.push_back(
+            userStartMenuPath.absolutePath().toUtf8().data());
         m_logger->debug("user start menu frn: {}", frn);
     } else {
         m_logger->error("Failed to get user start menu frn");
@@ -69,6 +76,8 @@ int SearchService::Init() {
     if (0 != frn) {
         m_interest[frn] =
             std::move(systemDesktopPath.absolutePath().toUtf8().data());
+        interestPaths.push_back(
+            systemDesktopPath.absolutePath().toUtf8().data());
         m_logger->debug("system desktop frn: {}", frn);
     } else {
         m_logger->error("Failed to get system desktop frn");
@@ -81,6 +90,8 @@ int SearchService::Init() {
     if (0 != frn) {
         m_interest[frn] =
             std::move(systemStartMenuPath.absolutePath().toUtf8().data());
+        interestPaths.push_back(
+            systemStartMenuPath.absolutePath().toUtf8().data());
         m_logger->debug("system start menu frn: {}", frn);
     } else {
         m_logger->error("Failed to get system start menu frn");
@@ -114,60 +125,66 @@ int SearchService::Init() {
         syncUSN(lastUSN);
     }
 
-// TODO: Start monitoring interested path
+// Start monitoring interested path
 #ifdef _WIN32
     HANDLE dev = INVALID_HANDLE_VALUE;
-    for (const auto &[_, path] : m_interest) {
-        dev = CreateFileW(U8ToU16(std::move(path)).c_str(), FILE_LIST_DIRECTORY,
-                          FILE_SHARE_READ | FILE_SHARE_WRITE, nullptr,
-                          OPEN_EXISTING,
-                          FILE_ATTRIBUTE_ARCHIVE | FILE_FLAG_BACKUP_SEMANTICS |
-                              FILE_FLAG_OVERLAPPED,
-                          nullptr);
+    for (const auto &path : interestPaths) {
+        dev = CreateFileW(
+            U8ToU16(std::string(path)).c_str(), FILE_LIST_DIRECTORY,
+            FILE_SHARE_READ | FILE_SHARE_WRITE, nullptr, OPEN_EXISTING,
+            FILE_ATTRIBUTE_ARCHIVE | FILE_FLAG_BACKUP_SEMANTICS |
+                FILE_FLAG_OVERLAPPED,
+            nullptr);
         if (INVALID_HANDLE_VALUE == dev) {
             m_logger->error("Failed to open directory: {}", path);
-            continue;
+            return -1;
         }
 
         uint8_t *buffer = new uint8_t[FNI_MAX_NUM * FNI_SIZE]();
         if (nullptr == buffer) {
             m_logger->error("Failed to create buffer");
             CloseHandle(dev);
-            continue;
-        }
-
-        LPOVERLAPPED lpoverlapped = new OVERLAPPED();
-        if (nullptr == lpoverlapped) {
-            m_logger->error("Failed to create overlapped");
-            delete[] buffer;
-            CloseHandle(dev);
-            continue;
+            return -1;
         }
 
         auto evt = CreateEvent(nullptr, FALSE, FALSE, nullptr);
         if (nullptr == evt) {
             m_logger->error("Failed to create event: {}", GetLastError());
-            delete lpoverlapped;
             delete[] buffer;
             CloseHandle(dev);
-            continue;
+            return -1;
         }
 
-        if (!ReadDirectoryChangesExW(
-                dev, (DWORD *)&buffer, FNI_MAX_NUM * FNI_SIZE, true,
-                FILE_NOTIFY_CHANGE_FILE_NAME | FILE_NOTIFY_CHANGE_CREATION,
-                nullptr, lpoverlapped, nullptr,
-                ReadDirectoryNotifyExtendedInformation)) {
-            m_logger->error("Failed to read directory changes");
+        LPOVERLAPPED lpoverlapped = new OVERLAPPED();
+        if (nullptr == lpoverlapped) {
+            m_logger->error("Failed to create overlapped");
+            CloseHandle(evt);
+            delete[] buffer;
+            CloseHandle(dev);
+            return -1;
+        }
+
+        lpoverlapped->hEvent     = evt;
+        lpoverlapped->Offset     = 0;
+        lpoverlapped->OffsetHigh = 0;
+
+        if (!ReadDirectoryChangesExW(dev, buffer, FNI_MAX_NUM * FNI_SIZE, TRUE,
+                                     FILE_NOTIFY_CHANGE_FILE_NAME |
+                                         FILE_NOTIFY_CHANGE_DIR_NAME |
+                                         FILE_NOTIFY_CHANGE_CREATION,
+                                     nullptr, lpoverlapped, nullptr,
+                                     ReadDirectoryNotifyExtendedInformation)) {
+            m_logger->error("Failed to read directory changes: {}",
+                            GetLastError());
             CloseHandle(evt);
             delete lpoverlapped;
             delete[] buffer;
             CloseHandle(dev);
+            return -1;
         }
 
         FNIContext ctx = {
-            *reinterpret_cast<int64_t *>(dev),
-            *reinterpret_cast<int64_t *>(evt),
+            reinterpret_cast<intptr_t>(dev),
             buffer,
             lpoverlapped,
         };
@@ -180,12 +197,89 @@ int SearchService::Init() {
     m_thread = std::thread([&]() {
         while (!m_stop) {
             auto dwEvent = WaitForMultipleObjects(
-                static_cast<DWORD>(m_fni.size()),
+                static_cast<DWORD>(m_evts.size()),
                 reinterpret_cast<HANDLE *>(m_evts.data()), false, EVT_TIMEOUT);
             switch (dwEvent) {
-            case WAIT_OBJECT_0:
-                // TODO: userDesktopPath
+            case WAIT_OBJECT_0: {
+                // userDesktopPath
+                DWORD cbRet = 0;
+                if (!GetOverlappedResult(
+                        reinterpret_cast<HANDLE>(m_fni[0].hDevice),
+                        m_fni[0].overlap, &cbRet, FALSE)) {
+                    m_logger->error("overlap IO Error: {}", GetLastError());
+                    break;
+                }
+
+                // Process
+                uint8_t                          *p       = m_fni[0].buffer;
+                PFILE_NOTIFY_EXTENDED_INFORMATION fNotify = nullptr;
+                do {
+                    fNotify =
+                        reinterpret_cast<PFILE_NOTIFY_EXTENDED_INFORMATION>(p);
+                    switch (fNotify->Action) {
+                    case FILE_ACTION_ADDED:
+                        m_logger->debug(
+                            "FILE_ACTION_ADDED: {}",
+                            U16ToU8(std::move(std::wstring(
+                                reinterpret_cast<WCHAR *>(fNotify->FileName),
+                                fNotify->FileNameLength / sizeof(WCHAR)))));
+                        break;
+                    case FILE_ACTION_REMOVED:
+                        m_logger->debug(
+                            "FILE_ACTION_REMOVED: {}",
+                            U16ToU8(std::move(std::wstring(
+                                reinterpret_cast<WCHAR *>(fNotify->FileName),
+                                fNotify->FileNameLength / sizeof(WCHAR)))));
+                        break;
+                    case FILE_ACTION_MODIFIED:
+                        m_logger->debug(
+                            "FILE_ACTION_MODIFIED: {}",
+                            U16ToU8(std::move(std::wstring(
+                                reinterpret_cast<WCHAR *>(fNotify->FileName),
+                                fNotify->FileNameLength / sizeof(WCHAR)))));
+                        break;
+                    case FILE_ACTION_RENAMED_OLD_NAME:
+                        m_logger->debug(
+                            "FILE_ACTION_RENAMED_OLD_NAME: {}",
+                            U16ToU8(std::move(std::wstring(
+                                reinterpret_cast<WCHAR *>(fNotify->FileName),
+                                fNotify->FileNameLength / sizeof(WCHAR)))));
+                        break;
+                    case FILE_ACTION_RENAMED_NEW_NAME:
+                        m_logger->debug(
+                            "FILE_ACTION_RENAMED_NEW_NAME: {}",
+                            U16ToU8(std::move(std::wstring(
+                                reinterpret_cast<WCHAR *>(fNotify->FileName),
+                                fNotify->FileNameLength / sizeof(WCHAR)))));
+                        break;
+                    }
+
+                    p += fNotify->NextEntryOffset;
+                } while (fNotify->NextEntryOffset != 0);
+
+                // Register once again
+                ResetEvent(reinterpret_cast<HANDLE>(m_evts[0]));
+                ZeroMemory(m_fni[0].overlap, sizeof(OVERLAPPED));
+                m_fni[0].overlap->Offset     = 0;
+                m_fni[0].overlap->OffsetHigh = 0;
+                m_fni[0].overlap->hEvent     = m_evts[0];
+                ZeroMemory(m_fni[0].buffer, FNI_MAX_NUM * FNI_SIZE);
+
+                if (!ReadDirectoryChangesExW(
+                        reinterpret_cast<HANDLE>(m_fni[0].hDevice),
+                        m_fni[0].buffer, FNI_MAX_NUM * FNI_SIZE, TRUE,
+                        FILE_NOTIFY_CHANGE_FILE_NAME |
+                            FILE_NOTIFY_CHANGE_DIR_NAME |
+                            FILE_NOTIFY_CHANGE_CREATION,
+                        nullptr, m_fni[0].overlap, nullptr,
+                        ReadDirectoryNotifyExtendedInformation)) {
+                    m_logger->error("Read directory changes error: {}",
+                                    GetLastError());
+                    CloseHandle(m_evts[0]);
+                    CloseHandle(reinterpret_cast<HANDLE>(m_fni[0].hDevice));
+                }
                 break;
+            }
             case WAIT_OBJECT_0 + 1:
                 // TODO: userStartMenuPath
                 break;
@@ -566,8 +660,8 @@ int SearchService::enumerateUSNSection(std::tuple<int64_t, int64_t> section) {
 
             SearchData data;
             snprintf(data.name, sizeof(data.name), "%s",
-                     record.fileName.data());
-            snprintf(data.path, sizeof(data.path), "%s", fullPath.data());
+                     record.fileName.c_str());
+            snprintf(data.path, sizeof(data.path), "%s", fullPath.c_str());
 
             memset(cacheIconPath, 0, sizeof(cacheIconPath));
             snprintf(cacheIconPath, sizeof(cacheIconPath), "%s/%llu.png",

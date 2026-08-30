@@ -45,10 +45,9 @@ class SearchService {
     } USNRecord;
 
     typedef struct {
-        int64_t      hDevice;
-        int64_t      hEvent;
+        intptr_t     hDevice;
         uint8_t     *buffer;
-        LPOVERLAPPED overlapped;
+        LPOVERLAPPED overlap;
     } FNIContext;
 
     // Invoked when the app first startup

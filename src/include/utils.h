@@ -21,4 +21,4 @@ std::string        U16ToU8(const std::wstring &&str);
 
 std::wstring       U8ToU16(const std::string &&str);
 
-uint64_t GetCatelogFrn(const std::string &dir);
+uint64_t           GetCatelogFrn(const std::string &dir);

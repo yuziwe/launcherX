@@ -48,6 +48,7 @@ class SearchService {
         intptr_t     hDevice;
         uint8_t     *buffer;
         LPOVERLAPPED overlap;
+        std::string  pp;
     } FNIContext;
 
     // Invoked when the app first startup
@@ -69,6 +70,15 @@ class SearchService {
                        const USNRecord &record, std::string &path);
 
     int  enumerateUSNSection(std::tuple<int64_t, int64_t> section);
+
+    int
+    startMonitorInterestedPaths(const std::vector<std::string> &interestPaths);
+
+    void overlapEventLoop();
+
+    void resetMonitorPath(int index);
+
+    void processNotification(int index);
 
   private:
     std::shared_ptr<spdlog::logger>           m_logger;

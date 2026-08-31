@@ -625,10 +625,10 @@ void SearchService::overlapEventLoop() {
             continue;
         }
 
-        // WAIT_OBJECT_0:     userDesktopPath
-        // WAIT_OBJECT_0 + 1: userStartMenuPath
-        // WAIT_OBJECT_0 + 2: systemDesktopPath
-        // WAIT_OBJECT_0 + 3: systemStartMenuPath
+        // WAIT_OBJECT_0: userDesktopPath
+        // WAIT_OBJECT_1: userStartMenuPath
+        // WAIT_OBJECT_2: systemDesktopPath
+        // WAIT_OBJECT_3: systemStartMenuPath
         DWORD cbRet = 0;
         if (!GetOverlappedResult(
                 reinterpret_cast<HANDLE>(m_fni[dwEvent].hDevice),

@@ -12,8 +12,13 @@ An application launcher as simple as to use ONLY on Windows.
 ## Build
 
 ~~~bash
+# Release
 mkdir -p build && cd build
-cmake -G Ninja ..
+cmake -DCMAKE_BUILD_TYPE=Release -G Ninja ..
+ninja
+# Debug
+mkdir -p build && cd build
+cmake -DCMAKE_BUILD_TYPE=Debug -G Ninja ..
 ninja
 ~~~
 
@@ -21,7 +26,7 @@ ninja
 
 ~~~bash
 mkdir -p build && cd build
-cmake -G Ninja -DLAUNCHERX_BUILD_TESTS=ON ..
+cmake -DCMAKE_BUILD_TYPE=Debug -DLAUNCHERX_BUILD_TESTS=ON -G Ninja ..
 ninja && ctest
 ~~~
 

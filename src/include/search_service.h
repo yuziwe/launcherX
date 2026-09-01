@@ -92,4 +92,6 @@ class SearchService {
     std::atomic_bool                          m_stop;
     std::vector<int64_t *>                    m_evts;
     std::vector<FNIContext>                   m_fni;
+
+    std::string                               m_cacheDir;
 };

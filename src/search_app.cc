@@ -178,10 +178,22 @@ void SearchApp::updateListHeight() {
 }
 
 void SearchApp::onSearchChanged(const QString &text) {
+    m_searchModel->clear();
+
+    this->updateListHeight();
+
     if (text.isNull() || text.isEmpty())
         return;
 
-    // TODO: Fuzzy match
+    // Fuzzy match
+    auto results = m_searchService->PrefixMatch(text);
+    if (results.empty()) {
+        return;
+    }
+
+    for (const auto &res : results) {
+        m_searchModel->insertRow(0, new QStandardItem(res.icon, res.content));
+    }
 
     this->updateListHeight();
 }

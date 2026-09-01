@@ -41,6 +41,8 @@ int SearchService::Init() {
         }
     }
 
+    m_cacheDir.assign(cacheDir.absolutePath().toUtf8().data());
+
     std::vector<std::string> interestPaths;
 
     QDir userDesktopPath(QDir::homePath().append(DESKTOP_APP_USER_SCOPE_PATH));
@@ -139,7 +141,27 @@ int SearchService::Init() {
 }
 
 std::vector<SearchResult> SearchService::PrefixMatch(const QString &keyword) {
-    return {};
+    std::vector<SearchData> records;
+    if (0 != m_searchRepo->PrefixMatch(keyword.toUtf8().data(), records)) {
+        m_logger->error("Error match: {}", keyword.toUtf8().data());
+        return {};
+    }
+
+    std::vector<SearchResult> results;
+    char                      iconPath[128] = {0};
+    for (const auto &record : records) {
+        SearchResult res;
+        res.content = QString(record.name);
+        res.path    = QString(record.path);
+        memset(iconPath, 0, sizeof(iconPath));
+        snprintf(iconPath, sizeof(iconPath), "%s/%lld.png", m_cacheDir.c_str(),
+                 HashBytes(record.name, strlen(record.name)));
+        res.icon = QIcon(iconPath);
+
+        results.push_back(res);
+    }
+
+    return results;
 }
 
 int SearchService::boot(std::string_view cacheDir) {
@@ -314,7 +336,7 @@ bool SearchService::cacheFileIcon(const QString &filePath,
         return false;
     }
 
-    return pixmap.save(cachePath, "PNG");
+    return pixmap.save(cachePath, CACHE_ICON_FORMAT);
 }
 
 bool SearchService::buildFullPath(
@@ -356,14 +378,6 @@ bool SearchService::buildFullPath(
 
 int SearchService::enumerateUSNSection(std::tuple<int64_t, int64_t> section) {
 #ifdef _WIN32
-    QDir cacheDir(std::filesystem::current_path().append(CACHE_PATH));
-    if (!cacheDir.exists()) {
-        if (!cacheDir.mkdir(".")) {
-            m_logger->error("Failed to create cache dir");
-            return -1;
-        }
-    }
-
     const auto [lowUsn, highUsn] = section;
     HANDLE device                = INVALID_HANDLE_VALUE;
     device = CreateFileW(L"\\\\.\\C:", GENERIC_READ,
@@ -499,7 +513,7 @@ int SearchService::enumerateUSNSection(std::tuple<int64_t, int64_t> section) {
 
             memset(cacheIconPath, 0, sizeof(cacheIconPath));
             snprintf(cacheIconPath, sizeof(cacheIconPath), "%s/%llu.png",
-                     cacheDir.absolutePath().toUtf8().data(),
+                     m_cacheDir.c_str(),
                      HashBytes(data.name, strlen(data.name)));
 
             if (!cacheFileIcon(data.path, cacheIconPath)) {

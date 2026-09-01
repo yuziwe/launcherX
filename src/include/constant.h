@@ -32,3 +32,5 @@ const auto USN_RECORD_MAX_NUM = 64;
 const auto FNI_SIZE           = 1024;
 const auto FNI_MAX_NUM        = 64;
 const auto EVT_TIMEOUT        = 200;
+
+const auto CACHE_ICON_FORMAT = "PNG";

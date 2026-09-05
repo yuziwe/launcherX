@@ -1,6 +1,10 @@
 # launcherX
 
-An application launcher as simple as to use ONLY on Windows.
+An application launcher as simple as to use **ONLY** on **Windows**.
+
+> [!NOTE]
+> This is a learning-based project without AI involved.\
+> For a richer experience, though, we recommend checking out [FlowLauncher](https://github.com/Flow-Launcher/Flow.Launcher).
 
 ## Prerequisite
 

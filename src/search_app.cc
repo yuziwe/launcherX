@@ -1,4 +1,5 @@
 #include "search_app.h"
+#include "utils.h"
 #include <QApplication>
 #include <QGuiApplication>
 #include <QLayout>
@@ -53,8 +54,13 @@ void SearchApp::Init(std::shared_ptr<spdlog::logger> logger,
 
     this->setUi();
 
+    this->setKeyShort();
+
     connect(m_searchInput.get(), &QLineEdit::textChanged, this,
             &SearchApp::onSearchChanged);
+
+    connect(m_searchResult.get(), &QListView::clicked, this,
+            &SearchApp::onSearchResultClicked);
 }
 
 void SearchApp::RegistHotKey(KeyMod mod, KeyCode code, KeyAction action) {
@@ -84,6 +90,41 @@ void SearchApp::setUi() {
     this->setLayout(m_layout.get());
 }
 
+void SearchApp::setKeyShort() {
+    m_up = std::make_unique<QShortcut>(QKeySequence("Up"), this);
+    connect(m_up.get(), &QShortcut::activated, [this]() {
+        auto idx = m_searchResult->currentIndex();
+        if (idx.row() > 0) {
+            if (!m_searchResult->hasFocus())
+                m_searchResult->setFocus();
+            m_searchResult->setCurrentIndex(
+                m_searchModel->index(idx.row() - 1, 0));
+        }
+    });
+
+    m_down = std::make_unique<QShortcut>(QKeySequence("Down"), this);
+    connect(m_down.get(), &QShortcut::activated, [this]() {
+        auto idx = m_searchResult->currentIndex();
+        if (m_searchModel->rowCount() > 1 &&
+            idx.row() < m_searchModel->rowCount() - 1) {
+            if (!m_searchResult->hasFocus())
+                m_searchResult->setFocus();
+            m_searchResult->setCurrentIndex(
+                m_searchModel->index(idx.row() + 1, 0));
+        }
+    });
+
+    m_esc = std::make_unique<QShortcut>(QKeySequence("Esc"), this);
+    connect(m_esc.get(), &QShortcut::activated, [this]() {
+        if (this->isVisible()) {
+            m_searchModel->clear();
+            m_searchInput->clear();
+            m_searchResult->setVisible(false);
+            this->hide();
+        }
+    });
+}
+
 void SearchApp::setFixedPosition() {
     auto screenGeometry = QGuiApplication::primaryScreen()->availableGeometry();
     auto windowGeometry = this->frameGeometry();
@@ -105,6 +146,7 @@ void SearchApp::autoFocus() {
     this->setWindowState(Qt::WindowActive);
     this->raise();
     this->activateWindow();
+    this->m_searchInput->setFocus();
 }
 
 bool SearchApp::nativeEvent(const QByteArray &eventType, void *message,
@@ -170,10 +212,24 @@ void SearchApp::onSearchChanged(const QString &text) {
     }
 
     for (const auto &res : results) {
-        m_searchModel->insertRow(0, new QStandardItem(res.icon, res.content));
+        auto item = new QStandardItem(res.icon, res.content);
+        item->setData(res.path);
+        m_searchModel->insertRow(0, item);
     }
 
     if (!m_searchResult->isVisible()) {
         m_searchResult->setVisible(true);
+    }
+
+    m_searchResult->setCurrentIndex(m_searchModel->index(0, 0));
+}
+
+void SearchApp::onSearchResultClicked(const QModelIndex &index) {
+    auto item = m_searchModel->itemFromIndex(index);
+    if (item) {
+        auto exePath = item->data().toString().toUtf8().data();
+        if (LauncherXUtilError::Ok != RunX(LauncherXOps::OpenOps, exePath)) {
+            m_logger->error("Unable to execute: {}", exePath);
+        }
     }
 }

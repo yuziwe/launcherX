@@ -7,6 +7,7 @@
 #include <QListView>
 #include <QMenu>
 #include <QObject>
+#include <QShortcut>
 #include <QStandardItemModel>
 #include <QSystemTrayIcon>
 #include <QWidget>
@@ -45,6 +46,8 @@ class SearchApp : public QWidget {
   private:
     void setUi();
 
+    void setKeyShort();
+
     void setFixedPosition();
 
     void setSystemTray();
@@ -58,6 +61,8 @@ class SearchApp : public QWidget {
 
   public slots:
     void onSearchChanged(const QString &text);
+
+    void onSearchResultClicked(const QModelIndex &index);
 
   private:
     SearchApp();
@@ -80,4 +85,8 @@ class SearchApp : public QWidget {
     std::unique_ptr<QLayout>            m_layout;
     std::unique_ptr<QLineEdit>          m_searchInput;
     std::unique_ptr<QListView>          m_searchResult;
+
+    std::unique_ptr<QShortcut>          m_up;
+    std::unique_ptr<QShortcut>          m_down;
+    std::unique_ptr<QShortcut>          m_esc;
 };

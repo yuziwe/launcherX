@@ -56,8 +56,6 @@ class SearchApp : public QWidget {
 
     void resetUi();
 
-    void updateListHeight();
-
   public slots:
     void onSearchChanged(const QString &text);
 

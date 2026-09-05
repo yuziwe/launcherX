@@ -77,6 +77,7 @@ void SearchApp::setUi() {
     m_searchResult->setVisible(false);
     m_searchResult->setSizePolicy(QSizePolicy::Expanding,
                                   QSizePolicy::Expanding);
+    m_searchResult->setFixedHeight(SEARCHRES_HEIGHT);
 
     m_layout->addWidget(m_searchInput.get());
     m_layout->addWidget(m_searchResult.get());
@@ -156,31 +157,8 @@ void SearchApp::resetUi() {
     this->move(m_x, m_y);
 }
 
-void SearchApp::updateListHeight() {
-    int rows = m_searchModel->rowCount();
-    if (rows == 0) {
-        m_searchResult->setFixedHeight(0);
-        return;
-    }
-
-    int height    = m_searchResult->sizeHintForRow(0) * rows +
-                    2 * m_searchResult->frameWidth();
-    int maxHeight = m_height - m_searchInput->height();
-
-    m_searchResult->setVerticalScrollBarPolicy(
-        height > maxHeight ? Qt::ScrollBarPolicy::ScrollBarAsNeeded
-                           : Qt::ScrollBarPolicy::ScrollBarAlwaysOff);
-    m_searchResult->setFixedHeight(qMin(height, maxHeight));
-
-    if (!m_searchResult->isVisible()) {
-        m_searchResult->setVisible(true);
-    }
-}
-
 void SearchApp::onSearchChanged(const QString &text) {
     m_searchModel->clear();
-
-    this->updateListHeight();
 
     if (text.isNull() || text.isEmpty())
         return;
@@ -195,5 +173,7 @@ void SearchApp::onSearchChanged(const QString &text) {
         m_searchModel->insertRow(0, new QStandardItem(res.icon, res.content));
     }
 
-    this->updateListHeight();
+    if (!m_searchResult->isVisible()) {
+        m_searchResult->setVisible(true);
+    }
 }

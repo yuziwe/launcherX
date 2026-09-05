@@ -4,6 +4,7 @@ const auto WINDOW_MAX_HEIGHT = 600;
 const auto SEARCHBAR_WIDTH   = 600;
 const auto SEARCHBAR_HEIGHT  = 60;
 const auto MARGIN_TOP        = 400;
+const auto SEARCHRES_HEIGHT  = 300;
 
 const auto LOG_OUTPUT        = "logs/";
 const auto CACHE_PATH        = "cache/";
@@ -33,4 +34,4 @@ const auto FNI_SIZE           = 1024;
 const auto FNI_MAX_NUM        = 64;
 const auto EVT_TIMEOUT        = 200;
 
-const auto CACHE_ICON_FORMAT = "PNG";
+const auto CACHE_ICON_FORMAT  = "PNG";

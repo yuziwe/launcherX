@@ -4,6 +4,12 @@
 #include <Windows.h>
 #include <shellapi.h>
 #endif // _WIN32
+#include <unordered_map>
+
+static std::unordered_map<LauncherXOps, std::string> launcherXOpsMap = {
+    {LauncherXOps::OpenOps, "open"},
+    {LauncherXOps::RunAsOps, "runas"},
+};
 
 // From [https://github.com/antirez/ds4/ds4.c:1124]
 uint64_t HashBytes(const void *ptr, uint64_t len) {
@@ -37,6 +43,26 @@ LauncherXUtilError HasAdminPriviledge() {
 #endif // _WIN32
 }
 
+LauncherXUtilError RunX(LauncherXOps ops, const std::string &exe) {
+#ifdef _WIN32
+    HINSTANCE result = ShellExecuteW(
+        nullptr,
+        U8ToU16(std::move(launcherXOpsMap[ops])).data(), // request elevation
+        U8ToU16(std::move(exe)).data(),                  // current executable
+        nullptr, // command-line arguments
+        nullptr, SW_SHOWNORMAL);
+
+    if (reinterpret_cast<INT_PTR>(result) <= 32) {
+        SPDLOG_ERROR("ShellExecuteW error: {}", GetLastError());
+        return LauncherXUtilError::Unkown;
+    }
+
+    return LauncherXUtilError::Ok;
+#else
+    return LauncherXUtilError::Unsupport;
+#endif // _WIN32
+}
+
 LauncherXUtilError RunAsAdministrator() {
 #ifdef _WIN32
     wchar_t exePath[MAX_PATH] = {0};
@@ -45,18 +71,7 @@ LauncherXUtilError RunAsAdministrator() {
         SPDLOG_ERROR("GetModuleFileNameW error: {}", GetLastError());
         return LauncherXUtilError::Unkown;
     }
-    HINSTANCE result = ShellExecuteW(nullptr,
-                                     L"runas", // request elevation
-                                     exePath,  // current executable
-                                     nullptr,  // command-line arguments
-                                     nullptr, SW_SHOWNORMAL);
-
-    if (reinterpret_cast<INT_PTR>(result) <= 32) {
-        SPDLOG_ERROR("ShellExecuteW error: {}", GetLastError());
-        return LauncherXUtilError::Unkown;
-    }
-
-    return LauncherXUtilError::Ok;
+    return RunX(LauncherXOps::RunAsOps, U16ToU8(exePath));
 #else
     return LauncherXUtilError::Unsupport;
 #endif // _WIN32

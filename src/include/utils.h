@@ -2,6 +2,8 @@
 #include <stdint.h>
 #include <string>
 
+#define UNUSED(x) (void)(x)
+
 enum class LauncherXUtilError {
     Ok = 0,
     NeedElevation,
@@ -9,11 +11,17 @@ enum class LauncherXUtilError {
     Unsupport,
 };
 
-#define UNUSED(x) (void)(x)
+enum class LauncherXOps {
+    OpenOps = 0,
+    RunAsOps,
+    MaxOps,
+};
 
 uint64_t           HashBytes(const void *ptr, uint64_t len);
 
 LauncherXUtilError HasAdminPriviledge();
+
+LauncherXUtilError RunX(LauncherXOps ops, const std::string &exe);
 
 LauncherXUtilError RunAsAdministrator();
 
